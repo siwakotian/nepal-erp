@@ -113,6 +113,13 @@ docker compose up -d postgres redis
 docker compose run --rm api pnpm prisma:generate
 ```
 
+If Docker build fails with `ERR_PNPM_IGNORED_BUILDS`, pull the latest project files and rebuild without cache. The repository pins pnpm and approves the required Prisma/Nest build scripts in `package.json`.
+
+```bash
+git pull
+docker compose build --no-cache
+```
+
 For the current scaffold, if Prisma migration files have not been generated yet, initialize the database with:
 
 ```bash

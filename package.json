@@ -11,6 +11,16 @@
     "db:migrate": "pnpm --filter @erp/api prisma:migrate",
     "db:seed": "pnpm --filter @erp/api prisma:seed"
   },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "@nestjs/core",
+      "@prisma/client",
+      "@prisma/engines",
+      "esbuild",
+      "msgpackr-extract",
+      "prisma"
+    ]
+  },
   "devDependencies": {
     "typescript": "^5.6.3"
   }
