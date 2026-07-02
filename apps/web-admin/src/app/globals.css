@@ -265,6 +265,17 @@ button:disabled {
   grid-template-columns: minmax(120px, 1fr) minmax(260px, 2fr) minmax(160px, 1fr) auto;
 }
 
+.form-grid-party {
+  grid-template-columns:
+    minmax(120px, 0.8fr)
+    minmax(220px, 1.6fr)
+    minmax(120px, 1fr)
+    minmax(180px, 1.3fr)
+    minmax(130px, 1fr)
+    minmax(180px, 1.2fr)
+    auto;
+}
+
 .form-grid-item {
   grid-template-columns:
     minmax(120px, 1fr)

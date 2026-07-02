@@ -10,6 +10,7 @@ import { RequestUser } from '../../common/types/request-user';
 import { AccountingService } from './accounting.service';
 import { CreateAccountDto } from './dto/create-account.dto';
 import { CreateJournalEntryDto } from './dto/create-journal-entry.dto';
+import { CreateCustomerDto, CreateVendorDto } from './dto/create-party.dto';
 import { CreatePurchaseInvoiceDto } from './dto/create-purchase-invoice.dto';
 import { CreateSalesInvoiceDto } from './dto/create-sales-invoice.dto';
 
@@ -29,6 +30,30 @@ export class AccountingController {
   @Permissions('accounting.accounts.create')
   createAccount(@Body() dto: CreateAccountDto, @CurrentUser() user: RequestUser) {
     return this.accounting.createAccount(dto, user.sub);
+  }
+
+  @Get('customers')
+  @Permissions('accounting.reports.read')
+  customers(@Query('tenantId') tenantId: string) {
+    return this.accounting.customers(tenantId);
+  }
+
+  @Post('customers')
+  @Permissions('accounting.parties.create')
+  createCustomer(@Body() dto: CreateCustomerDto, @CurrentUser() user: RequestUser) {
+    return this.accounting.createCustomer(dto, user.sub);
+  }
+
+  @Get('vendors')
+  @Permissions('accounting.reports.read')
+  vendors(@Query('tenantId') tenantId: string) {
+    return this.accounting.vendors(tenantId);
+  }
+
+  @Post('vendors')
+  @Permissions('accounting.parties.create')
+  createVendor(@Body() dto: CreateVendorDto, @CurrentUser() user: RequestUser) {
+    return this.accounting.createVendor(dto, user.sub);
   }
 
   @Post('journals')

@@ -90,6 +90,16 @@ export interface Warehouse {
   active: boolean;
 }
 
+export interface Party {
+  id: string;
+  tenantId: string;
+  name: string;
+  panVatNo?: string | null;
+  address?: string | null;
+  phone?: string | null;
+  email?: string | null;
+}
+
 export function apiBaseUrl() {
   const configured = process.env.NEXT_PUBLIC_API_URL;
   if (configured) return configured.replace(/\/$/, '');
@@ -110,6 +120,7 @@ export async function apiRequest<T>(path: string, token?: string, init?: Request
   });
 
   if (!response.ok) {
+    if (response.status === 401) throw new Error('Unauthorized');
     const body = await response.json().catch(() => ({ message: response.statusText }));
     throw new Error(Array.isArray(body.message) ? body.message.join(', ') : body.message);
   }

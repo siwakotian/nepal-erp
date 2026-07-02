@@ -269,6 +269,7 @@ The Developer Panel includes live controls for:
 - assigning or renewing a license plan
 - enabling or disabling modules and industry add-ons
 - creating and reviewing chart-of-account ledgers
+- creating and reviewing VAT/PAN customer and vendor records
 - creating and reviewing inventory items and warehouses
 - viewing branch, user, POS terminal, VAT/PAN, and calendar status
 

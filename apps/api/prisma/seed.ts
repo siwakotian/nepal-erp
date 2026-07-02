@@ -12,6 +12,7 @@ const permissions = [
   'licensing.read',
   'licensing.manage',
   'accounting.accounts.create',
+  'accounting.parties.create',
   'accounting.journals.create',
   'accounting.sales.create',
   'accounting.purchases.create',

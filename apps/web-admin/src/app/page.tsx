@@ -11,6 +11,7 @@ import {
   LicensePlan,
   LoginResponse,
   ModuleCatalogItem,
+  Party,
   Tenant,
   Warehouse,
 } from '../lib/api';
@@ -39,6 +40,8 @@ export default function Home() {
   const [password, setPassword] = useState('ChangeMe123!');
   const [data, setData] = useState<DashboardData>({ tenants: [], modules: [], plans: [] });
   const [accounts, setAccounts] = useState<ChartAccount[]>([]);
+  const [customers, setCustomers] = useState<Party[]>([]);
+  const [vendors, setVendors] = useState<Party[]>([]);
   const [items, setItems] = useState<InventoryItem[]>([]);
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [selectedTenantId, setSelectedTenantId] = useState('');
@@ -62,6 +65,14 @@ export default function Home() {
     code: '',
     name: '',
     type: 'ASSET',
+  });
+  const [partyForm, setPartyForm] = useState({
+    kind: 'customer',
+    name: '',
+    panVatNo: '',
+    address: '',
+    phone: '',
+    email: '',
   });
   const [itemForm, setItemForm] = useState({
     sku: '',
@@ -178,9 +189,31 @@ export default function Home() {
     }
   }, []);
 
+  const loadParties = useCallback(async (token: string, tenantId: string) => {
+    if (!tenantId) {
+      setCustomers([]);
+      setVendors([]);
+      return;
+    }
+    try {
+      const [nextCustomers, nextVendors] = await Promise.all([
+        apiRequest<Party[]>(`/api/accounting/customers?tenantId=${encodeURIComponent(tenantId)}`, token),
+        apiRequest<Party[]>(`/api/accounting/vendors?tenantId=${encodeURIComponent(tenantId)}`, token),
+      ]);
+      setCustomers(nextCustomers);
+      setVendors(nextVendors);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to load parties');
+    }
+  }, []);
+
   useEffect(() => {
     if (session && selectedTenant?.id) void loadAccounts(session.token, selectedTenant.id);
   }, [loadAccounts, selectedTenant?.id, session]);
+
+  useEffect(() => {
+    if (session && selectedTenant?.id) void loadParties(session.token, selectedTenant.id);
+  }, [loadParties, selectedTenant?.id, session]);
 
   useEffect(() => {
     if (session && selectedTenant?.id) void loadInventory(session.token, selectedTenant.id);
@@ -214,6 +247,8 @@ export default function Home() {
     setSession(null);
     setData({ tenants: [], modules: [], plans: [] });
     setAccounts([]);
+    setCustomers([]);
+    setVendors([]);
     setItems([]);
     setWarehouses([]);
     setSelectedTenantId('');
@@ -347,6 +382,35 @@ export default function Home() {
       setNotice('Account created');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to create account');
+    } finally {
+      setActionBusy('');
+    }
+  }
+
+  async function createParty(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!session || !selectedTenant) return;
+
+    setActionBusy('party-create');
+    setError('');
+    setNotice('');
+    try {
+      await apiRequest(`/api/accounting/${partyForm.kind === 'customer' ? 'customers' : 'vendors'}`, session.token, {
+        method: 'POST',
+        body: JSON.stringify({
+          tenantId: selectedTenant.id,
+          name: partyForm.name,
+          panVatNo: partyForm.panVatNo || undefined,
+          address: partyForm.address || undefined,
+          phone: partyForm.phone || undefined,
+          email: partyForm.email || undefined,
+        }),
+      });
+      setPartyForm({ kind: partyForm.kind, name: '', panVatNo: '', address: '', phone: '', email: '' });
+      await loadParties(session.token, selectedTenant.id);
+      setNotice(partyForm.kind === 'customer' ? 'Customer created' : 'Vendor created');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to create party');
     } finally {
       setActionBusy('');
     }
@@ -858,6 +922,112 @@ export default function Home() {
                       {account.active ? 'ACTIVE' : 'INACTIVE'}
                     </span>
                   </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+
+        <section className="section-block">
+          <div className="section-heading">
+            <div>
+              <h2>Party Setup</h2>
+              <p className="muted">Create VAT/PAN-ready customer and vendor records for invoices and VAT books.</p>
+            </div>
+          </div>
+
+          <form className="form-grid form-grid-party" onSubmit={createParty}>
+            <label>
+              Type
+              <select
+                value={partyForm.kind}
+                onChange={(event) => setPartyForm({ ...partyForm, kind: event.target.value })}
+              >
+                <option value="customer">Customer</option>
+                <option value="vendor">Vendor</option>
+              </select>
+            </label>
+            <label>
+              Name
+              <input
+                required
+                value={partyForm.name}
+                onChange={(event) => setPartyForm({ ...partyForm, name: event.target.value })}
+              />
+            </label>
+            <label>
+              PAN/VAT
+              <input
+                value={partyForm.panVatNo}
+                onChange={(event) => setPartyForm({ ...partyForm, panVatNo: event.target.value })}
+              />
+            </label>
+            <label>
+              Address
+              <input
+                value={partyForm.address}
+                onChange={(event) => setPartyForm({ ...partyForm, address: event.target.value })}
+              />
+            </label>
+            <label>
+              Phone
+              <input
+                value={partyForm.phone}
+                onChange={(event) => setPartyForm({ ...partyForm, phone: event.target.value })}
+              />
+            </label>
+            <label>
+              Email
+              <input
+                type="email"
+                value={partyForm.email}
+                onChange={(event) => setPartyForm({ ...partyForm, email: event.target.value })}
+              />
+            </label>
+            <div className="form-actions">
+              <button className="primary-button" disabled={!selectedTenant || actionBusy === 'party-create'} type="submit">
+                {actionBusy === 'party-create' ? 'Creating...' : 'Create Party'}
+              </button>
+            </div>
+          </form>
+
+          <table className="table subtable">
+            <thead>
+              <tr>
+                <th>Customer</th>
+                <th>PAN/VAT</th>
+                <th>Phone</th>
+                <th>Email</th>
+              </tr>
+            </thead>
+            <tbody>
+              {customers.map((party) => (
+                <tr key={party.id}>
+                  <td>{party.name}</td>
+                  <td>{party.panVatNo ?? '-'}</td>
+                  <td>{party.phone ?? '-'}</td>
+                  <td>{party.email ?? '-'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+
+          <table className="table subtable">
+            <thead>
+              <tr>
+                <th>Vendor</th>
+                <th>PAN/VAT</th>
+                <th>Phone</th>
+                <th>Email</th>
+              </tr>
+            </thead>
+            <tbody>
+              {vendors.map((party) => (
+                <tr key={party.id}>
+                  <td>{party.name}</td>
+                  <td>{party.panVatNo ?? '-'}</td>
+                  <td>{party.phone ?? '-'}</td>
+                  <td>{party.email ?? '-'}</td>
                 </tr>
               ))}
             </tbody>

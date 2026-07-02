@@ -4,6 +4,7 @@ import { AuditLogService } from '../audit/audit-log.service';
 import { PrismaService } from '../../database/prisma.service';
 import { CreateAccountDto } from './dto/create-account.dto';
 import { CreateJournalEntryDto } from './dto/create-journal-entry.dto';
+import { CreateCustomerDto, CreateVendorDto } from './dto/create-party.dto';
 import { CreatePurchaseInvoiceDto } from './dto/create-purchase-invoice.dto';
 import { CreateSalesInvoiceDto } from './dto/create-sales-invoice.dto';
 
@@ -42,6 +43,46 @@ export class AccountingService {
     });
 
     return account;
+  }
+
+  customers(tenantId: string) {
+    return this.prisma.customer.findMany({
+      where: { tenantId },
+      orderBy: [{ name: 'asc' }],
+    });
+  }
+
+  vendors(tenantId: string) {
+    return this.prisma.vendor.findMany({
+      where: { tenantId },
+      orderBy: [{ name: 'asc' }],
+    });
+  }
+
+  async createCustomer(dto: CreateCustomerDto, actorId?: string) {
+    const customer = await this.prisma.customer.create({ data: dto });
+    await this.audit.record({
+      tenantId: dto.tenantId,
+      userId: actorId,
+      action: 'customer.created',
+      entity: 'Customer',
+      entityId: customer.id,
+      metadata: { panVatNo: customer.panVatNo },
+    });
+    return customer;
+  }
+
+  async createVendor(dto: CreateVendorDto, actorId?: string) {
+    const vendor = await this.prisma.vendor.create({ data: dto });
+    await this.audit.record({
+      tenantId: dto.tenantId,
+      userId: actorId,
+      action: 'vendor.created',
+      entity: 'Vendor',
+      entityId: vendor.id,
+      metadata: { panVatNo: vendor.panVatNo },
+    });
+    return vendor;
   }
 
   async createJournal(dto: CreateJournalEntryDto, actorId?: string) {
