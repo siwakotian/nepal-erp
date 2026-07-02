@@ -32,13 +32,36 @@ export class TenantsService {
           panVatNumber: dto.panVatNumber,
           defaultCalendar: dto.defaultCalendar,
           branches: { create: { name: 'Head Office', code: 'HO' } },
-          users: {
-            create: {
-              email: dto.adminEmail,
-              fullName: dto.adminName,
-              passwordHash,
-            },
-          },
+        },
+      });
+      const admin = await tx.user.create({
+        data: {
+          tenantId: created.id,
+          email: dto.adminEmail,
+          fullName: dto.adminName,
+          passwordHash,
+        },
+      });
+      const role = await tx.role.create({
+        data: {
+          tenantId: created.id,
+          name: 'Admin',
+          system: true,
+        },
+      });
+      const permissions = await tx.permission.findMany();
+      if (permissions.length) {
+        await tx.rolePermission.createMany({
+          data: permissions.map((permission) => ({
+            roleId: role.id,
+            permissionId: permission.id,
+          })),
+        });
+      }
+      await tx.userRole.create({
+        data: {
+          userId: admin.id,
+          roleId: role.id,
         },
       });
       const modules = await tx.module.findMany({ where: { defaultEnabled: true } });
@@ -50,6 +73,20 @@ export class TenantsService {
             enabled: true,
             enabledAt: new Date(),
           })),
+        });
+      }
+      const starterPlan = await tx.licensePlan.findFirst({ where: { name: 'Starter Nepal ERP' } });
+      if (starterPlan) {
+        const startsAt = new Date();
+        const expiresAt = new Date(startsAt);
+        expiresAt.setFullYear(expiresAt.getFullYear() + 1);
+        await tx.tenantLicense.create({
+          data: {
+            tenantId: created.id,
+            planId: starterPlan.id,
+            startsAt,
+            expiresAt,
+          },
         });
       }
       return created;

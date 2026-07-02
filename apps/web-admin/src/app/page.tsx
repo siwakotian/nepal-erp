@@ -26,6 +26,15 @@ export default function Home() {
   const [password, setPassword] = useState('ChangeMe123!');
   const [data, setData] = useState<DashboardData>({ tenants: [], modules: [] });
   const [selectedTenantId, setSelectedTenantId] = useState('');
+  const [tenantForm, setTenantForm] = useState({
+    name: '',
+    legalName: '',
+    panVatNumber: '',
+    defaultCalendar: 'BOTH',
+    adminEmail: '',
+    adminName: '',
+    adminPassword: '',
+  });
   const [loading, setLoading] = useState(false);
   const [actionBusy, setActionBusy] = useState('');
   const [error, setError] = useState('');
@@ -148,6 +157,45 @@ export default function Home() {
       setNotice(enabled ? 'Module enabled' : 'Module disabled');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to update module');
+    } finally {
+      setActionBusy('');
+    }
+  }
+
+  async function createTenant(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!session) return;
+
+    setActionBusy('tenant-create');
+    setError('');
+    setNotice('');
+    try {
+      const created = await apiRequest<Tenant>('/api/tenants', session.token, {
+        method: 'POST',
+        body: JSON.stringify({
+          name: tenantForm.name,
+          legalName: tenantForm.legalName || undefined,
+          panVatNumber: tenantForm.panVatNumber || undefined,
+          defaultCalendar: tenantForm.defaultCalendar,
+          adminEmail: tenantForm.adminEmail,
+          adminName: tenantForm.adminName,
+          adminPassword: tenantForm.adminPassword,
+        }),
+      });
+      setTenantForm({
+        name: '',
+        legalName: '',
+        panVatNumber: '',
+        defaultCalendar: 'BOTH',
+        adminEmail: '',
+        adminName: '',
+        adminPassword: '',
+      });
+      await loadDashboard(session.token);
+      setSelectedTenantId(created.id);
+      setNotice('Company created');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to create company');
     } finally {
       setActionBusy('');
     }
@@ -294,6 +342,83 @@ export default function Home() {
               ))}
             </tbody>
           </table>
+        </section>
+
+        <section className="section-block">
+          <div className="section-heading">
+            <div>
+              <h2>Create Company</h2>
+              <p className="muted">Provision a tenant, default branch, admin user, default modules, and starter license.</p>
+            </div>
+          </div>
+
+          <form className="form-grid" onSubmit={createTenant}>
+            <label>
+              Company name
+              <input
+                required
+                value={tenantForm.name}
+                onChange={(event) => setTenantForm({ ...tenantForm, name: event.target.value })}
+              />
+            </label>
+            <label>
+              Legal name
+              <input
+                value={tenantForm.legalName}
+                onChange={(event) => setTenantForm({ ...tenantForm, legalName: event.target.value })}
+              />
+            </label>
+            <label>
+              PAN/VAT
+              <input
+                value={tenantForm.panVatNumber}
+                onChange={(event) => setTenantForm({ ...tenantForm, panVatNumber: event.target.value })}
+              />
+            </label>
+            <label>
+              Calendar
+              <select
+                value={tenantForm.defaultCalendar}
+                onChange={(event) => setTenantForm({ ...tenantForm, defaultCalendar: event.target.value })}
+              >
+                <option value="BOTH">B.S. + A.D.</option>
+                <option value="BS">B.S.</option>
+                <option value="AD">A.D.</option>
+              </select>
+            </label>
+            <label>
+              Admin email
+              <input
+                required
+                type="email"
+                value={tenantForm.adminEmail}
+                onChange={(event) => setTenantForm({ ...tenantForm, adminEmail: event.target.value })}
+              />
+            </label>
+            <label>
+              Admin name
+              <input
+                required
+                value={tenantForm.adminName}
+                onChange={(event) => setTenantForm({ ...tenantForm, adminName: event.target.value })}
+              />
+            </label>
+            <label>
+              Admin password
+              <input
+                required
+                minLength={8}
+                type="password"
+                value={tenantForm.adminPassword}
+                onChange={(event) => setTenantForm({ ...tenantForm, adminPassword: event.target.value })}
+              />
+            </label>
+            <div className="form-actions">
+              <button className="primary-button" disabled={actionBusy === 'tenant-create'} type="submit">
+                {actionBusy === 'tenant-create' ? 'Creating...' : 'Create Company'}
+              </button>
+            </div>
+          </form>
         </section>
 
         <section className="section-block">

@@ -255,10 +255,13 @@ docker compose up -d api web-admin
 
 The Developer Panel includes live controls for:
 
+- creating a new company with first admin user
 - selecting a company/tenant
 - activating or deactivating a company
 - enabling or disabling modules and industry add-ons
 - viewing branch, user, POS terminal, VAT/PAN, and calendar status
+
+When a company is created from the panel, the API creates a head-office branch, enables default modules, assigns an Admin role to the first user, and assigns the Starter license if the seed data exists.
 
 ## 7. Nginx Reverse Proxy
 
