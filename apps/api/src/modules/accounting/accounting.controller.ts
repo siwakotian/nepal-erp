@@ -87,6 +87,18 @@ export class AccountingController {
     return this.accounting.purchaseInvoices(tenantId);
   }
 
+  @Get('vat-book/sales')
+  @Permissions('accounting.reports.read')
+  salesVatBook(@Query('tenantId') tenantId: string) {
+    return this.accounting.salesVatBook(tenantId);
+  }
+
+  @Get('vat-book/purchases')
+  @Permissions('accounting.reports.read')
+  purchaseVatBook(@Query('tenantId') tenantId: string) {
+    return this.accounting.purchaseVatBook(tenantId);
+  }
+
   @Post('receipts')
   @Permissions('accounting.receipts.create')
   createReceipt(@Body() dto: CreateReceiptDto, @CurrentUser() user: RequestUser) {

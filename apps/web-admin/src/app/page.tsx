@@ -6,6 +6,7 @@ import { useKeyboardShortcuts } from '../hooks/use-keyboard-shortcuts';
 import {
   apiBaseUrl,
   apiRequest,
+  AuditLogEntry,
   ChartAccount,
   InventoryItem,
   LicensePlan,
@@ -13,11 +14,14 @@ import {
   ModuleCatalogItem,
   Party,
   PurchaseInvoice,
+  Role,
   SalesInvoice,
   SettlementVoucher,
   StockMovement,
   Tenant,
+  TenantUser,
   TrialBalanceRow,
+  VatBookRow,
   Warehouse,
 } from '../lib/api';
 import { formatDualDate } from '../lib/calendar';
@@ -51,7 +55,12 @@ export default function Home() {
   const [purchaseInvoices, setPurchaseInvoices] = useState<PurchaseInvoice[]>([]);
   const [receipts, setReceipts] = useState<SettlementVoucher[]>([]);
   const [payments, setPayments] = useState<SettlementVoucher[]>([]);
+  const [salesVatBook, setSalesVatBook] = useState<VatBookRow[]>([]);
+  const [purchaseVatBook, setPurchaseVatBook] = useState<VatBookRow[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
   const [trialBalance, setTrialBalance] = useState<TrialBalanceRow[]>([]);
+  const [tenantUsers, setTenantUsers] = useState<TenantUser[]>([]);
+  const [roles, setRoles] = useState<Role[]>([]);
   const [items, setItems] = useState<InventoryItem[]>([]);
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [stockMovements, setStockMovements] = useState<StockMovement[]>([]);
@@ -66,6 +75,12 @@ export default function Home() {
     adminEmail: '',
     adminName: '',
     adminPassword: '',
+  });
+  const [userForm, setUserForm] = useState({
+    email: '',
+    fullName: '',
+    password: '',
+    roleId: '',
   });
   const [licenseForm, setLicenseForm] = useState({
     planId: '',
@@ -226,6 +241,22 @@ export default function Home() {
     next.set(movement.itemId, (next.get(movement.itemId) ?? 0) + Number(movement.quantity));
     return next;
   }, new Map<string, number>());
+  const salesVatTotals = salesVatBook.reduce(
+    (total, row) => ({
+      taxableAmount: total.taxableAmount + row.taxableAmount,
+      vatAmount: total.vatAmount + row.vatAmount,
+      total: total.total + row.total,
+    }),
+    { taxableAmount: 0, vatAmount: 0, total: 0 },
+  );
+  const purchaseVatTotals = purchaseVatBook.reduce(
+    (total, row) => ({
+      taxableAmount: total.taxableAmount + row.taxableAmount,
+      vatAmount: total.vatAmount + row.vatAmount,
+      total: total.total + row.total,
+    }),
+    { taxableAmount: 0, vatAmount: 0, total: 0 },
+  );
   const trialDebitTotal = trialBalance.reduce((sum, row) => sum + row.debit, 0);
   const trialCreditTotal = trialBalance.reduce((sum, row) => sum + row.credit, 0);
   const formatAmount = (value: string | number) =>
@@ -275,8 +306,13 @@ export default function Home() {
         setPurchaseInvoices([]);
         setReceipts([]);
         setPayments([]);
+        setSalesVatBook([]);
+        setPurchaseVatBook([]);
+        setAuditLogs([]);
         setTrialBalance([]);
         setStockMovements([]);
+        setTenantUsers([]);
+        setRoles([]);
         setSelectedTenantId('');
         setError('Session expired. Please sign in again.');
         return;
@@ -346,17 +382,46 @@ export default function Home() {
     }
   }, []);
 
+  const loadAccessControl = useCallback(async (token: string, tenantId: string) => {
+    if (!tenantId) {
+      setTenantUsers([]);
+      setRoles([]);
+      return;
+    }
+    try {
+      const [nextUsers, nextRoles] = await Promise.all([
+        apiRequest<TenantUser[]>(`/api/users?tenantId=${encodeURIComponent(tenantId)}`, token),
+        apiRequest<Role[]>(`/api/roles?tenantId=${encodeURIComponent(tenantId)}`, token),
+      ]);
+      setTenantUsers(nextUsers);
+      setRoles(nextRoles);
+      setUserForm((current) => ({ ...current, roleId: current.roleId || nextRoles[0]?.id || '' }));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to load users and roles');
+    }
+  }, []);
+
   const loadReports = useCallback(async (token: string, tenantId: string, fiscalYearId?: string | null) => {
     if (!tenantId) {
       setSalesInvoices([]);
       setPurchaseInvoices([]);
       setReceipts([]);
       setPayments([]);
+      setSalesVatBook([]);
+      setPurchaseVatBook([]);
+      setAuditLogs([]);
       setTrialBalance([]);
       return;
     }
     try {
-      const [nextSalesInvoices, nextPurchaseInvoices, nextTrialBalance] = await Promise.all([
+      const [
+        nextSalesInvoices,
+        nextPurchaseInvoices,
+        nextTrialBalance,
+        nextSalesVatBook,
+        nextPurchaseVatBook,
+        nextAuditLogs,
+      ] = await Promise.all([
         apiRequest<SalesInvoice[]>(`/api/accounting/sales-invoices?tenantId=${encodeURIComponent(tenantId)}`, token),
         apiRequest<PurchaseInvoice[]>(`/api/accounting/purchase-invoices?tenantId=${encodeURIComponent(tenantId)}`, token),
         fiscalYearId
@@ -367,6 +432,9 @@ export default function Home() {
               token,
             )
           : Promise.resolve([]),
+        apiRequest<VatBookRow[]>(`/api/accounting/vat-book/sales?tenantId=${encodeURIComponent(tenantId)}`, token),
+        apiRequest<VatBookRow[]>(`/api/accounting/vat-book/purchases?tenantId=${encodeURIComponent(tenantId)}`, token),
+        apiRequest<AuditLogEntry[]>(`/api/audit/logs?tenantId=${encodeURIComponent(tenantId)}`, token),
       ]);
       const [nextReceipts, nextPayments] = await Promise.all([
         apiRequest<SettlementVoucher[]>(`/api/accounting/receipts?tenantId=${encodeURIComponent(tenantId)}`, token),
@@ -376,6 +444,9 @@ export default function Home() {
       setPurchaseInvoices(nextPurchaseInvoices);
       setReceipts(nextReceipts);
       setPayments(nextPayments);
+      setSalesVatBook(nextSalesVatBook);
+      setPurchaseVatBook(nextPurchaseVatBook);
+      setAuditLogs(nextAuditLogs);
       setTrialBalance(nextTrialBalance);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load reports');
@@ -389,6 +460,10 @@ export default function Home() {
   useEffect(() => {
     if (session && selectedTenant?.id) void loadParties(session.token, selectedTenant.id);
   }, [loadParties, selectedTenant?.id, session]);
+
+  useEffect(() => {
+    if (session && selectedTenant?.id) void loadAccessControl(session.token, selectedTenant.id);
+  }, [loadAccessControl, selectedTenant?.id, session]);
 
   useEffect(() => {
     if (session && selectedTenant?.id) void loadInventory(session.token, selectedTenant.id);
@@ -434,10 +509,15 @@ export default function Home() {
     setPurchaseInvoices([]);
     setReceipts([]);
     setPayments([]);
+    setSalesVatBook([]);
+    setPurchaseVatBook([]);
+    setAuditLogs([]);
     setTrialBalance([]);
     setItems([]);
     setWarehouses([]);
     setStockMovements([]);
+    setTenantUsers([]);
+    setRoles([]);
     setSelectedTenantId('');
   }
 
@@ -516,6 +596,35 @@ export default function Home() {
       setNotice('Company created');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to create company');
+    } finally {
+      setActionBusy('');
+    }
+  }
+
+  async function createUser(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!session || !selectedTenant) return;
+
+    setActionBusy('user-create');
+    setError('');
+    setNotice('');
+    try {
+      await apiRequest('/api/users', session.token, {
+        method: 'POST',
+        body: JSON.stringify({
+          tenantId: selectedTenant.id,
+          email: userForm.email,
+          fullName: userForm.fullName,
+          password: userForm.password,
+          roleId: userForm.roleId || undefined,
+        }),
+      });
+      setUserForm((current) => ({ ...current, email: '', fullName: '', password: '' }));
+      await loadAccessControl(session.token, selectedTenant.id);
+      await loadReports(session.token, selectedTenant.id, selectedTenant.defaultFiscalYearId);
+      setNotice('User created');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to create user');
     } finally {
       setActionBusy('');
     }
@@ -954,6 +1063,90 @@ export default function Home() {
                     >
                       {tenant.status === 'ACTIVE' ? 'Deactivate' : 'Activate'}
                     </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+
+        <section className="section-block">
+          <div className="section-heading">
+            <div>
+              <h2>User Access</h2>
+              <p className="muted">Create company users and assign an existing role.</p>
+            </div>
+          </div>
+
+          <form className="form-grid form-grid-user" onSubmit={createUser}>
+            <label>
+              Full name
+              <input
+                required
+                value={userForm.fullName}
+                onChange={(event) => setUserForm({ ...userForm, fullName: event.target.value })}
+              />
+            </label>
+            <label>
+              Email
+              <input
+                required
+                type="email"
+                value={userForm.email}
+                onChange={(event) => setUserForm({ ...userForm, email: event.target.value })}
+              />
+            </label>
+            <label>
+              Password
+              <input
+                required
+                minLength={8}
+                type="password"
+                value={userForm.password}
+                onChange={(event) => setUserForm({ ...userForm, password: event.target.value })}
+              />
+            </label>
+            <label>
+              Role
+              <select
+                value={userForm.roleId || roles[0]?.id || ''}
+                onChange={(event) => setUserForm({ ...userForm, roleId: event.target.value })}
+              >
+                {roles.map((role) => (
+                  <option key={role.id} value={role.id}>
+                    {role.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="form-actions">
+              <button
+                className="primary-button"
+                disabled={!selectedTenant || actionBusy === 'user-create'}
+                type="submit"
+              >
+                {actionBusy === 'user-create' ? 'Creating...' : 'Create User'}
+              </button>
+            </div>
+          </form>
+
+          <table className="table subtable">
+            <thead>
+              <tr>
+                <th>User</th>
+                <th>Email</th>
+                <th>Roles</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {tenantUsers.map((user) => (
+                <tr key={user.id}>
+                  <td>{user.fullName}</td>
+                  <td>{user.email}</td>
+                  <td>{user.userRoles.map((entry) => entry.role.name).join(', ') || '-'}</td>
+                  <td>
+                    <span className={user.active ? 'badge badge-ok' : 'badge'}>{user.active ? 'ACTIVE' : 'INACTIVE'}</span>
                   </td>
                 </tr>
               ))}
@@ -1776,6 +1969,76 @@ export default function Home() {
           <table className="table subtable">
             <thead>
               <tr>
+                <th>Sales VAT Book</th>
+                <th>PAN/VAT</th>
+                <th>Date</th>
+                <th>Taxable</th>
+                <th>VAT</th>
+                <th>Total</th>
+              </tr>
+            </thead>
+            <tbody>
+              {salesVatBook.slice(0, 8).map((row) => (
+                <tr key={row.invoiceId}>
+                  <td>
+                    {row.invoiceNo} - {row.partyName}
+                  </td>
+                  <td>{row.panVatNo ?? '-'}</td>
+                  <td>{row.dateAd.slice(0, 10)}</td>
+                  <td>{formatAmount(row.taxableAmount)}</td>
+                  <td>{formatAmount(row.vatAmount)}</td>
+                  <td>{formatAmount(row.total)}</td>
+                </tr>
+              ))}
+              <tr>
+                <td>Total</td>
+                <td>-</td>
+                <td>-</td>
+                <td>{formatAmount(salesVatTotals.taxableAmount)}</td>
+                <td>{formatAmount(salesVatTotals.vatAmount)}</td>
+                <td>{formatAmount(salesVatTotals.total)}</td>
+              </tr>
+            </tbody>
+          </table>
+
+          <table className="table subtable">
+            <thead>
+              <tr>
+                <th>Purchase VAT Book</th>
+                <th>PAN/VAT</th>
+                <th>Date</th>
+                <th>Taxable</th>
+                <th>VAT</th>
+                <th>Total</th>
+              </tr>
+            </thead>
+            <tbody>
+              {purchaseVatBook.slice(0, 8).map((row) => (
+                <tr key={row.invoiceId}>
+                  <td>
+                    {row.invoiceNo} - {row.partyName}
+                  </td>
+                  <td>{row.panVatNo ?? '-'}</td>
+                  <td>{row.dateAd.slice(0, 10)}</td>
+                  <td>{formatAmount(row.taxableAmount)}</td>
+                  <td>{formatAmount(row.vatAmount)}</td>
+                  <td>{formatAmount(row.total)}</td>
+                </tr>
+              ))}
+              <tr>
+                <td>Total</td>
+                <td>-</td>
+                <td>-</td>
+                <td>{formatAmount(purchaseVatTotals.taxableAmount)}</td>
+                <td>{formatAmount(purchaseVatTotals.vatAmount)}</td>
+                <td>{formatAmount(purchaseVatTotals.total)}</td>
+              </tr>
+            </tbody>
+          </table>
+
+          <table className="table subtable">
+            <thead>
+              <tr>
                 <th>Account</th>
                 <th>Type</th>
                 <th>Debit</th>
@@ -1802,6 +2065,30 @@ export default function Home() {
                 <td>{formatAmount(trialCreditTotal)}</td>
                 <td>{formatAmount(trialDebitTotal - trialCreditTotal)}</td>
               </tr>
+            </tbody>
+          </table>
+
+          <table className="table subtable">
+            <thead>
+              <tr>
+                <th>Activity</th>
+                <th>Entity</th>
+                <th>User</th>
+                <th>Time</th>
+              </tr>
+            </thead>
+            <tbody>
+              {auditLogs.slice(0, 12).map((entry) => (
+                <tr key={entry.id}>
+                  <td>{entry.action}</td>
+                  <td>
+                    {entry.entity}
+                    {entry.entityId ? ` ${entry.entityId.slice(0, 8)}` : ''}
+                  </td>
+                  <td>{entry.user?.email ?? 'System'}</td>
+                  <td>{entry.createdAt.slice(0, 19).replace('T', ' ')}</td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </section>

@@ -421,6 +421,48 @@ export class AccountingService {
     });
   }
 
+  async salesVatBook(tenantId: string) {
+    const invoices = await this.prisma.salesInvoice.findMany({
+      where: { tenantId },
+      include: { customer: true },
+      orderBy: [{ dateAd: 'desc' }, { invoiceNo: 'desc' }],
+      take: 100,
+    });
+    return invoices.map((invoice) => ({
+      invoiceId: invoice.id,
+      invoiceNo: invoice.invoiceNo,
+      dateAd: invoice.dateAd,
+      dateBs: invoice.dateBs,
+      partyName: invoice.customer.name,
+      panVatNo: invoice.customer.panVatNo,
+      taxableAmount: Number(invoice.subtotal),
+      vatAmount: Number(invoice.vatAmount),
+      total: Number(invoice.total),
+      status: invoice.status,
+    }));
+  }
+
+  async purchaseVatBook(tenantId: string) {
+    const invoices = await this.prisma.purchaseInvoice.findMany({
+      where: { tenantId },
+      include: { vendor: true },
+      orderBy: [{ dateAd: 'desc' }, { invoiceNo: 'desc' }],
+      take: 100,
+    });
+    return invoices.map((invoice) => ({
+      invoiceId: invoice.id,
+      invoiceNo: invoice.invoiceNo,
+      dateAd: invoice.dateAd,
+      dateBs: invoice.dateBs,
+      partyName: invoice.vendor.name,
+      panVatNo: invoice.vendor.panVatNo,
+      taxableAmount: Number(invoice.subtotal),
+      vatAmount: Number(invoice.vatAmount),
+      total: Number(invoice.total),
+      status: invoice.status,
+    }));
+  }
+
   async trialBalance(tenantId: string, fiscalYearId: string) {
     const accounts = await this.prisma.chartOfAccount.findMany({
       where: { tenantId },

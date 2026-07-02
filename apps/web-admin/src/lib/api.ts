@@ -155,6 +155,19 @@ export interface SettlementVoucher {
   narration?: string | null;
 }
 
+export interface VatBookRow {
+  invoiceId: string;
+  invoiceNo: string;
+  dateAd: string;
+  dateBs?: string | null;
+  partyName: string;
+  panVatNo?: string | null;
+  taxableAmount: number;
+  vatAmount: number;
+  total: number;
+  status: string;
+}
+
 export interface StockMovement {
   id: string;
   tenantId: string;
@@ -167,6 +180,40 @@ export interface StockMovement {
   dateBs?: string | null;
   item: InventoryItem;
   warehouse: Warehouse;
+}
+
+export interface Role {
+  id: string;
+  tenantId?: string | null;
+  name: string;
+  description?: string | null;
+  system: boolean;
+  permissions?: Array<{ permission: { key: string } }>;
+}
+
+export interface TenantUser {
+  id: string;
+  tenantId?: string | null;
+  email: string;
+  fullName: string;
+  active: boolean;
+  isSuperadmin: boolean;
+  createdAt: string;
+  userRoles: Array<{ role: Role }>;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  tenantId?: string | null;
+  userId?: string | null;
+  action: string;
+  entity: string;
+  entityId?: string | null;
+  metadata?: unknown;
+  ipAddress?: string | null;
+  createdAt: string;
+  tenant?: { id: string; name: string } | null;
+  user?: { id: string; email: string; fullName: string } | null;
 }
 
 export function apiBaseUrl() {

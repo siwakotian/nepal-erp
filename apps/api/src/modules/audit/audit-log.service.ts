@@ -17,4 +17,16 @@ export class AuditLogService {
   }) {
     return this.prisma.auditLog.create({ data: input });
   }
+
+  recent(tenantId?: string) {
+    return this.prisma.auditLog.findMany({
+      where: tenantId ? { tenantId } : {},
+      include: {
+        tenant: { select: { id: true, name: true } },
+        user: { select: { id: true, email: true, fullName: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+    });
+  }
 }

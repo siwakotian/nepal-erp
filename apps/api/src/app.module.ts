@@ -2,6 +2,7 @@ import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { AccountingModule } from './modules/accounting/accounting.module';
+import { AuditModule } from './modules/audit/audit.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { CalendarModule } from './modules/calendar/calendar.module';
 import { CrmModule } from './modules/crm/crm.module';
@@ -37,6 +38,7 @@ import { LegalModule } from './modules/legal/legal.module';
     DatabaseModule,
     HealthModule,
     CalendarModule,
+    AuditModule,
     AuthModule,
     TenantsModule,
     UsersModule,

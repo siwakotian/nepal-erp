@@ -273,6 +273,9 @@ The Developer Panel includes live controls for:
 - posting one-line sales and purchase invoices into accounting journals
 - posting customer receipts and vendor payments into accounting journals
 - reviewing posted sales/purchase invoices and trial balance reports
+- reviewing sales and purchase VAT book summaries
+- reviewing recent audit activity for tenant operations
+- creating tenant users and assigning roles
 - creating and reviewing inventory items and warehouses
 - posting stock adjustments and reviewing stock ledger balances
 - provisioning new companies with starter fiscal year, ledgers, parties, warehouse, and demo item
