@@ -21,6 +21,7 @@ const permissions = [
   'accounting.reports.read',
   'inventory.items.create',
   'inventory.warehouses.create',
+  'inventory.stock.adjust',
   'inventory.reports.read',
   'pos.sync',
 ];

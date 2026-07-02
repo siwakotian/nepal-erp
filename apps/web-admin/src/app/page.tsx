@@ -15,6 +15,7 @@ import {
   PurchaseInvoice,
   SalesInvoice,
   SettlementVoucher,
+  StockMovement,
   Tenant,
   TrialBalanceRow,
   Warehouse,
@@ -53,6 +54,7 @@ export default function Home() {
   const [trialBalance, setTrialBalance] = useState<TrialBalanceRow[]>([]);
   const [items, setItems] = useState<InventoryItem[]>([]);
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
+  const [stockMovements, setStockMovements] = useState<StockMovement[]>([]);
   const [selectedTenantId, setSelectedTenantId] = useState('');
   const today = '2026-07-02';
   const nextYear = '2027-07-02';
@@ -94,6 +96,14 @@ export default function Home() {
   const [warehouseForm, setWarehouseForm] = useState({
     code: '',
     name: '',
+  });
+  const [stockForm, setStockForm] = useState({
+    itemId: '',
+    warehouseId: '',
+    quantity: '',
+    dateAd: today,
+    dateBs: '',
+    reference: '',
   });
   const [invoiceForm, setInvoiceForm] = useState({
     kind: 'sales',
@@ -203,6 +213,19 @@ export default function Home() {
             : settlementForm.kind === 'payment' && !settlementPayableAccountId
               ? 'Select payable account'
               : '';
+  const stockItemId = stockForm.itemId || items[0]?.id || '';
+  const stockWarehouseId = stockForm.warehouseId || warehouses[0]?.id || '';
+  const stockMissingReason = !stockItemId
+    ? 'Create or select an inventory item'
+    : !stockWarehouseId
+      ? 'Create or select a warehouse'
+      : !stockForm.quantity
+        ? 'Enter adjustment quantity'
+        : '';
+  const stockBalances = stockMovements.reduce((next, movement) => {
+    next.set(movement.itemId, (next.get(movement.itemId) ?? 0) + Number(movement.quantity));
+    return next;
+  }, new Map<string, number>());
   const trialDebitTotal = trialBalance.reduce((sum, row) => sum + row.debit, 0);
   const trialCreditTotal = trialBalance.reduce((sum, row) => sum + row.credit, 0);
   const formatAmount = (value: string | number) =>
@@ -253,6 +276,7 @@ export default function Home() {
         setReceipts([]);
         setPayments([]);
         setTrialBalance([]);
+        setStockMovements([]);
         setSelectedTenantId('');
         setError('Session expired. Please sign in again.');
         return;
@@ -287,15 +311,18 @@ export default function Home() {
     if (!tenantId) {
       setItems([]);
       setWarehouses([]);
+      setStockMovements([]);
       return;
     }
     try {
-      const [nextItems, nextWarehouses] = await Promise.all([
+      const [nextItems, nextWarehouses, nextStockMovements] = await Promise.all([
         apiRequest<InventoryItem[]>(`/api/inventory/items?tenantId=${encodeURIComponent(tenantId)}`, token),
         apiRequest<Warehouse[]>(`/api/inventory/warehouses?tenantId=${encodeURIComponent(tenantId)}`, token),
+        apiRequest<StockMovement[]>(`/api/inventory/stock-ledger?tenantId=${encodeURIComponent(tenantId)}`, token),
       ]);
       setItems(nextItems);
       setWarehouses(nextWarehouses);
+      setStockMovements(nextStockMovements);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load inventory setup');
     }
@@ -410,6 +437,7 @@ export default function Home() {
     setTrialBalance([]);
     setItems([]);
     setWarehouses([]);
+    setStockMovements([]);
     setSelectedTenantId('');
   }
 
@@ -626,6 +654,40 @@ export default function Home() {
       setNotice('Warehouse created');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to create warehouse');
+    } finally {
+      setActionBusy('');
+    }
+  }
+
+  async function createStockAdjustment(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!session || !selectedTenant) return;
+    if (stockMissingReason) {
+      setError(stockMissingReason);
+      return;
+    }
+
+    setActionBusy('stock-adjust');
+    setError('');
+    setNotice('');
+    try {
+      await apiRequest('/api/inventory/stock-adjustments', session.token, {
+        method: 'POST',
+        body: JSON.stringify({
+          tenantId: selectedTenant.id,
+          itemId: stockItemId,
+          warehouseId: stockWarehouseId,
+          quantity: Number(stockForm.quantity),
+          dateAd: stockForm.dateAd,
+          dateBs: stockForm.dateBs || undefined,
+          reference: stockForm.reference || undefined,
+        }),
+      });
+      setStockForm((current) => ({ ...current, quantity: '', reference: '' }));
+      await loadInventory(session.token, selectedTenant.id);
+      setNotice('Stock adjustment posted');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to post stock adjustment');
     } finally {
       setActionBusy('');
     }
@@ -1845,12 +1907,76 @@ export default function Home() {
             </div>
           </form>
 
+          <form className="form-grid form-grid-stock" noValidate onSubmit={createStockAdjustment}>
+            <label>
+              Item
+              <select value={stockItemId} onChange={(event) => setStockForm({ ...stockForm, itemId: event.target.value })}>
+                <option value="">Select</option>
+                {items.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.sku} - {item.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Warehouse
+              <select
+                value={stockWarehouseId}
+                onChange={(event) => setStockForm({ ...stockForm, warehouseId: event.target.value })}
+              >
+                <option value="">Select</option>
+                {warehouses.map((warehouse) => (
+                  <option key={warehouse.id} value={warehouse.id}>
+                    {warehouse.code} - {warehouse.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Qty +/-
+              <input
+                step="0.001"
+                type="number"
+                value={stockForm.quantity}
+                onChange={(event) => setStockForm({ ...stockForm, quantity: event.target.value })}
+              />
+            </label>
+            <label>
+              Date A.D.
+              <input
+                type="date"
+                value={stockForm.dateAd}
+                onChange={(event) => setStockForm({ ...stockForm, dateAd: event.target.value })}
+              />
+            </label>
+            <label>
+              Reference
+              <input
+                value={stockForm.reference}
+                onChange={(event) => setStockForm({ ...stockForm, reference: event.target.value })}
+              />
+            </label>
+            <div className="form-actions">
+              <button
+                className="primary-button"
+                disabled={actionBusy === 'stock-adjust'}
+                title={stockMissingReason || 'Post stock adjustment'}
+                type="submit"
+              >
+                {actionBusy === 'stock-adjust' ? 'Posting...' : 'Post Stock'}
+              </button>
+            </div>
+          </form>
+          {stockMissingReason ? <p className="muted form-help">{stockMissingReason}</p> : null}
+
           <table className="table subtable">
             <thead>
               <tr>
                 <th>SKU</th>
                 <th>Item</th>
                 <th>Unit</th>
+                <th>Stock</th>
                 <th>Sale</th>
                 <th>Purchase</th>
                 <th>VAT</th>
@@ -1862,6 +1988,7 @@ export default function Home() {
                   <td>{item.sku}</td>
                   <td>{item.name}</td>
                   <td>{item.unit}</td>
+                  <td>{formatAmount(stockBalances.get(item.id) ?? 0)}</td>
                   <td>{item.saleRate}</td>
                   <td>{item.purchaseRate}</td>
                   <td>{item.vatRate}%</td>
@@ -1888,6 +2015,31 @@ export default function Home() {
                       {warehouse.active ? 'ACTIVE' : 'INACTIVE'}
                     </span>
                   </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+
+          <table className="table subtable">
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Item</th>
+                <th>Warehouse</th>
+                <th>Type</th>
+                <th>Qty</th>
+                <th>Reference</th>
+              </tr>
+            </thead>
+            <tbody>
+              {stockMovements.slice(0, 12).map((movement) => (
+                <tr key={movement.id}>
+                  <td>{movement.dateAd.slice(0, 10)}</td>
+                  <td>{movement.item.sku} - {movement.item.name}</td>
+                  <td>{movement.warehouse.code}</td>
+                  <td>{movement.type}</td>
+                  <td>{formatAmount(movement.quantity)}</td>
+                  <td>{movement.reference ?? '-'}</td>
                 </tr>
               ))}
             </tbody>

@@ -1,7 +1,9 @@
 import { Injectable } from '@nestjs/common';
+import { StockMovementType } from '@prisma/client';
 import { AuditLogService } from '../audit/audit-log.service';
 import { PrismaService } from '../../database/prisma.service';
 import { CreateItemDto } from './dto/create-item.dto';
+import { CreateStockAdjustmentDto } from './dto/create-stock-adjustment.dto';
 import { CreateWarehouseDto } from './dto/create-warehouse.dto';
 
 @Injectable()
@@ -51,10 +53,37 @@ export class InventoryService {
     return warehouse;
   }
 
-  stockLedger(tenantId: string, itemId: string) {
+  async createStockAdjustment(dto: CreateStockAdjustmentDto, actorId?: string) {
+    const movement = await this.prisma.stockMovement.create({
+      data: {
+        tenantId: dto.tenantId,
+        itemId: dto.itemId,
+        warehouseId: dto.warehouseId,
+        type: StockMovementType.ADJUSTMENT,
+        quantity: dto.quantity,
+        dateAd: new Date(dto.dateAd),
+        dateBs: dto.dateBs,
+        reference: dto.reference,
+      },
+      include: { item: true, warehouse: true },
+    });
+    await this.audit.record({
+      tenantId: dto.tenantId,
+      userId: actorId,
+      action: 'stock.adjusted',
+      entity: 'StockMovement',
+      entityId: movement.id,
+      metadata: { itemId: dto.itemId, warehouseId: dto.warehouseId, quantity: dto.quantity },
+    });
+    return movement;
+  }
+
+  stockLedger(tenantId: string, itemId?: string) {
     return this.prisma.stockMovement.findMany({
-      where: { tenantId, itemId },
-      orderBy: { dateAd: 'asc' },
+      where: { tenantId, ...(itemId ? { itemId } : {}) },
+      include: { item: true, warehouse: true },
+      orderBy: [{ dateAd: 'desc' }],
+      take: 100,
     });
   }
 }

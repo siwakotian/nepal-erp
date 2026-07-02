@@ -155,6 +155,20 @@ export interface SettlementVoucher {
   narration?: string | null;
 }
 
+export interface StockMovement {
+  id: string;
+  tenantId: string;
+  itemId: string;
+  warehouseId: string;
+  type: string;
+  quantity: string;
+  reference?: string | null;
+  dateAd: string;
+  dateBs?: string | null;
+  item: InventoryItem;
+  warehouse: Warehouse;
+}
+
 export function apiBaseUrl() {
   const configured = process.env.NEXT_PUBLIC_API_URL;
   if (configured) return configured.replace(/\/$/, '');

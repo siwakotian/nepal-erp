@@ -8,6 +8,7 @@ import { ModuleEnabledGuard } from '../../common/guards/module-enabled.guard';
 import { PermissionsGuard } from '../../common/guards/permissions.guard';
 import { RequestUser } from '../../common/types/request-user';
 import { CreateItemDto } from './dto/create-item.dto';
+import { CreateStockAdjustmentDto } from './dto/create-stock-adjustment.dto';
 import { CreateWarehouseDto } from './dto/create-warehouse.dto';
 import { InventoryService } from './inventory.service';
 
@@ -41,9 +42,15 @@ export class InventoryController {
     return this.inventory.createWarehouse(dto, user.sub);
   }
 
+  @Post('stock-adjustments')
+  @Permissions('inventory.stock.adjust')
+  createStockAdjustment(@Body() dto: CreateStockAdjustmentDto, @CurrentUser() user: RequestUser) {
+    return this.inventory.createStockAdjustment(dto, user.sub);
+  }
+
   @Get('stock-ledger')
   @Permissions('inventory.reports.read')
-  stockLedger(@Query('tenantId') tenantId: string, @Query('itemId') itemId: string) {
+  stockLedger(@Query('tenantId') tenantId: string, @Query('itemId') itemId?: string) {
     return this.inventory.stockLedger(tenantId, itemId);
   }
 }
