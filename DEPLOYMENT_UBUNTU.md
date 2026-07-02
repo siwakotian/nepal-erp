@@ -180,6 +180,18 @@ docker compose ps
 docker compose logs -f api
 ```
 
+Smoke test the running API:
+
+```bash
+curl http://localhost:3001/api/health
+```
+
+Expected response:
+
+```json
+{"status":"ok","database":"ok","timestamp":"..."}
+```
+
 Default ports before Nginx:
 
 - Web admin: `http://SERVER_IP:3000`

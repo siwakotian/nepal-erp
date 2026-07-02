@@ -6,6 +6,7 @@ import { AuthModule } from './modules/auth/auth.module';
 import { CalendarModule } from './modules/calendar/calendar.module';
 import { CrmModule } from './modules/crm/crm.module';
 import { HrmsModule } from './modules/hrms/hrms.module';
+import { HealthModule } from './modules/health/health.module';
 import { InventoryModule } from './modules/inventory/inventory.module';
 import { LicensingModule } from './modules/licensing/licensing.module';
 import { ModulesControlModule } from './modules/modules-control/modules-control.module';
@@ -34,6 +35,7 @@ import { LegalModule } from './modules/legal/legal.module';
       }),
     }),
     DatabaseModule,
+    HealthModule,
     CalendarModule,
     AuthModule,
     TenantsModule,
