@@ -101,6 +101,51 @@ export interface Party {
   email?: string | null;
 }
 
+export interface InvoiceLine {
+  id: string;
+  quantity: string;
+  rate: string;
+  vatRate: string;
+  amount: string;
+  item: InventoryItem;
+}
+
+export interface SalesInvoice {
+  id: string;
+  invoiceNo: string;
+  dateAd: string;
+  dateBs?: string | null;
+  subtotal: string;
+  vatAmount: string;
+  total: string;
+  status: string;
+  customer: Party;
+  items: InvoiceLine[];
+}
+
+export interface PurchaseInvoice {
+  id: string;
+  invoiceNo: string;
+  dateAd: string;
+  dateBs?: string | null;
+  subtotal: string;
+  vatAmount: string;
+  total: string;
+  status: string;
+  vendor: Party;
+  items: InvoiceLine[];
+}
+
+export interface TrialBalanceRow {
+  accountId: string;
+  code: string;
+  name: string;
+  type: ChartAccount['type'];
+  debit: number;
+  credit: number;
+  balance: number;
+}
+
 export function apiBaseUrl() {
   const configured = process.env.NEXT_PUBLIC_API_URL;
   if (configured) return configured.replace(/\/$/, '');

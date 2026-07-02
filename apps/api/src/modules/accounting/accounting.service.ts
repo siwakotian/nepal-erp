@@ -276,11 +276,72 @@ export class AccountingService {
     return invoice;
   }
 
-  trialBalance(tenantId: string, fiscalYearId: string) {
-    return this.prisma.journalEntryLine.groupBy({
-      by: ['debitAccountId', 'creditAccountId'],
-      where: { tenantId, journalEntry: { fiscalYearId } },
-      _sum: { debit: true, credit: true },
+  salesInvoices(tenantId: string) {
+    return this.prisma.salesInvoice.findMany({
+      where: { tenantId },
+      include: {
+        customer: true,
+        items: { include: { item: true } },
+      },
+      orderBy: [{ dateAd: 'desc' }, { invoiceNo: 'desc' }],
+      take: 50,
     });
+  }
+
+  purchaseInvoices(tenantId: string) {
+    return this.prisma.purchaseInvoice.findMany({
+      where: { tenantId },
+      include: {
+        vendor: true,
+        items: { include: { item: true } },
+      },
+      orderBy: [{ dateAd: 'desc' }, { invoiceNo: 'desc' }],
+      take: 50,
+    });
+  }
+
+  async trialBalance(tenantId: string, fiscalYearId: string) {
+    const accounts = await this.prisma.chartOfAccount.findMany({
+      where: { tenantId },
+      orderBy: [{ code: 'asc' }],
+    });
+    const lines = await this.prisma.journalEntryLine.findMany({
+      where: { tenantId, journalEntry: { fiscalYearId } },
+      select: {
+        debitAccountId: true,
+        creditAccountId: true,
+        debit: true,
+        credit: true,
+      },
+    });
+
+    const totals = new Map<string, { debit: number; credit: number }>();
+    for (const line of lines) {
+      if (line.debitAccountId) {
+        const total = totals.get(line.debitAccountId) ?? { debit: 0, credit: 0 };
+        total.debit += Number(line.debit);
+        totals.set(line.debitAccountId, total);
+      }
+      if (line.creditAccountId) {
+        const total = totals.get(line.creditAccountId) ?? { debit: 0, credit: 0 };
+        total.credit += Number(line.credit);
+        totals.set(line.creditAccountId, total);
+      }
+    }
+
+    return accounts
+      .map((account) => {
+        const total = totals.get(account.id) ?? { debit: 0, credit: 0 };
+        return {
+          accountId: account.id,
+          code: account.code,
+          name: account.name,
+          type: account.type,
+          debit: total.debit,
+          credit: total.credit,
+          balance: total.debit - total.credit,
+        };
+      })
+      .filter((row) => row.debit !== 0 || row.credit !== 0);
   }
 }

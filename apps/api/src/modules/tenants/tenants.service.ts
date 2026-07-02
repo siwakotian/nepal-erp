@@ -5,6 +5,17 @@ import { AuditLogService } from '../audit/audit-log.service';
 import { PrismaService } from '../../database/prisma.service';
 import { CreateTenantDto } from './dto/create-tenant.dto';
 
+const starterAccounts: Array<[string, string, AccountType]> = [
+  ['1000', 'Cash and Bank', AccountType.ASSET],
+  ['1100', 'Accounts Receivable', AccountType.ASSET],
+  ['1200', 'VAT Receivable', AccountType.ASSET],
+  ['2000', 'Accounts Payable', AccountType.LIABILITY],
+  ['2100', 'VAT Payable', AccountType.LIABILITY],
+  ['3000', 'Owner Equity', AccountType.EQUITY],
+  ['4000', 'Sales Revenue', AccountType.INCOME],
+  ['5000', 'Purchase Expense', AccountType.EXPENSE],
+];
+
 @Injectable()
 export class TenantsService {
   constructor(
@@ -12,7 +23,12 @@ export class TenantsService {
     private readonly audit: AuditLogService,
   ) {}
 
-  list() {
+  async list() {
+    const tenants = await this.prisma.tenant.findMany({ select: { id: true } });
+    for (const tenant of tenants) {
+      await this.ensureTenantStarterData(tenant.id);
+    }
+
     return this.prisma.tenant.findMany({
       include: {
         branches: true,
@@ -49,16 +65,6 @@ export class TenantsService {
         where: { id: created.id },
         data: { defaultFiscalYearId: fiscalYear.id },
       });
-      const starterAccounts: Array<[string, string, AccountType]> = [
-        ['1000', 'Cash and Bank', AccountType.ASSET],
-        ['1100', 'Accounts Receivable', AccountType.ASSET],
-        ['1200', 'VAT Receivable', AccountType.ASSET],
-        ['2000', 'Accounts Payable', AccountType.LIABILITY],
-        ['2100', 'VAT Payable', AccountType.LIABILITY],
-        ['3000', 'Owner Equity', AccountType.EQUITY],
-        ['4000', 'Sales Revenue', AccountType.INCOME],
-        ['5000', 'Purchase Expense', AccountType.EXPENSE],
-      ];
       await tx.chartOfAccount.createMany({
         data: starterAccounts.map(([code, name, type]) => ({
           tenantId: created.id,
@@ -168,5 +174,65 @@ export class TenantsService {
         });
         return tenant;
       });
+  }
+
+  private async ensureTenantStarterData(tenantId: string) {
+    const fiscalYear = await this.prisma.fiscalYear.upsert({
+      where: { tenantId_label: { tenantId, label: '2082/83' } },
+      update: {},
+      create: {
+        tenantId,
+        label: '2082/83',
+        startAd: new Date('2025-07-17'),
+        endAd: new Date('2026-07-16'),
+        startBs: '2082-04-01',
+        endBs: '2083-03-31',
+      },
+    });
+    await this.prisma.tenant.updateMany({
+      where: { id: tenantId, defaultFiscalYearId: null },
+      data: { defaultFiscalYearId: fiscalYear.id },
+    });
+
+    for (const [code, name, type] of starterAccounts) {
+      await this.prisma.chartOfAccount.upsert({
+        where: { tenantId_code: { tenantId, code } },
+        update: {},
+        create: { tenantId, code, name, type },
+      });
+    }
+
+    const customerCount = await this.prisma.customer.count({ where: { tenantId } });
+    if (customerCount === 0) {
+      await this.prisma.customer.create({
+        data: { tenantId, name: 'Walk-in Customer', panVatNo: '999999999' },
+      });
+    }
+
+    const vendorCount = await this.prisma.vendor.count({ where: { tenantId } });
+    if (vendorCount === 0) {
+      await this.prisma.vendor.create({
+        data: { tenantId, name: 'General Supplier', panVatNo: '888888888' },
+      });
+    }
+
+    await this.prisma.warehouse.upsert({
+      where: { tenantId_code: { tenantId, code: 'MAIN' } },
+      update: {},
+      create: { tenantId, name: 'Main Warehouse', code: 'MAIN' },
+    });
+    await this.prisma.item.upsert({
+      where: { tenantId_sku: { tenantId, sku: 'DEMO-ITEM' } },
+      update: {},
+      create: {
+        tenantId,
+        sku: 'DEMO-ITEM',
+        name: 'Demo Trading Item',
+        unit: 'pcs',
+        saleRate: 1000,
+        purchaseRate: 800,
+        vatRate: 13,
+      },
+    });
   }
 }

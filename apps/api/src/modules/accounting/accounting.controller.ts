@@ -68,10 +68,22 @@ export class AccountingController {
     return this.accounting.createSalesInvoice(dto, user.sub);
   }
 
+  @Get('sales-invoices')
+  @Permissions('accounting.reports.read')
+  salesInvoices(@Query('tenantId') tenantId: string) {
+    return this.accounting.salesInvoices(tenantId);
+  }
+
   @Post('purchase-invoices')
   @Permissions('accounting.purchases.create')
   createPurchaseInvoice(@Body() dto: CreatePurchaseInvoiceDto, @CurrentUser() user: RequestUser) {
     return this.accounting.createPurchaseInvoice(dto, user.sub);
+  }
+
+  @Get('purchase-invoices')
+  @Permissions('accounting.reports.read')
+  purchaseInvoices(@Query('tenantId') tenantId: string) {
+    return this.accounting.purchaseInvoices(tenantId);
   }
 
   @Get('trial-balance')

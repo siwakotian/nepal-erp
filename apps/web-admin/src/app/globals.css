@@ -175,6 +175,10 @@ button:disabled {
   font-size: 14px;
 }
 
+.form-help {
+  margin: 10px 0 0;
+}
+
 .table {
   width: 100%;
   border-collapse: collapse;

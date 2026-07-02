@@ -12,7 +12,10 @@ import {
   LoginResponse,
   ModuleCatalogItem,
   Party,
+  PurchaseInvoice,
+  SalesInvoice,
   Tenant,
+  TrialBalanceRow,
   Warehouse,
 } from '../lib/api';
 import { formatDualDate } from '../lib/calendar';
@@ -42,6 +45,9 @@ export default function Home() {
   const [accounts, setAccounts] = useState<ChartAccount[]>([]);
   const [customers, setCustomers] = useState<Party[]>([]);
   const [vendors, setVendors] = useState<Party[]>([]);
+  const [salesInvoices, setSalesInvoices] = useState<SalesInvoice[]>([]);
+  const [purchaseInvoices, setPurchaseInvoices] = useState<PurchaseInvoice[]>([]);
+  const [trialBalance, setTrialBalance] = useState<TrialBalanceRow[]>([]);
   const [items, setItems] = useState<InventoryItem[]>([]);
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [selectedTenantId, setSelectedTenantId] = useState('');
@@ -139,6 +145,35 @@ export default function Home() {
     invoiceForm.vatPayableAccountId || liabilityAccounts.find((account) => account.name.toLowerCase().includes('vat'))?.id || '';
   const salesAccountId = invoiceForm.salesAccountId || incomeAccounts[0]?.id || '';
   const purchaseAccountId = invoiceForm.purchaseAccountId || expenseAccounts[0]?.id || '';
+  const invoiceMissingReason = !selectedTenant?.defaultFiscalYearId
+    ? 'Default fiscal year missing'
+    : !invoiceForm.invoiceNo
+      ? 'Enter invoice number'
+      : !invoicePartyId
+        ? invoiceForm.kind === 'sales'
+          ? 'Create or select a customer'
+          : 'Create or select a vendor'
+        : !invoiceItemId
+          ? 'Create or select an inventory item'
+          : !invoiceRate
+            ? 'Enter invoice rate'
+            : invoiceForm.kind === 'sales' && !receivableAccountId
+              ? 'Select receivable account'
+              : invoiceForm.kind === 'sales' && !salesAccountId
+                ? 'Select sales account'
+                : invoiceForm.kind === 'sales' && !vatPayableAccountId
+                  ? 'Select VAT payable account'
+                  : invoiceForm.kind === 'purchase' && !payableAccountId
+                    ? 'Select payable account'
+                    : invoiceForm.kind === 'purchase' && !purchaseAccountId
+                      ? 'Select purchase account'
+                      : invoiceForm.kind === 'purchase' && !vatReceivableAccountId
+                        ? 'Select VAT receivable account'
+                        : '';
+  const trialDebitTotal = trialBalance.reduce((sum, row) => sum + row.debit, 0);
+  const trialCreditTotal = trialBalance.reduce((sum, row) => sum + row.credit, 0);
+  const formatAmount = (value: string | number) =>
+    Number(value).toLocaleString('en-NP', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
   const moduleCards = useMemo(() => {
     if (!selectedTenant) {
@@ -180,6 +215,9 @@ export default function Home() {
         setSession(null);
         setData({ tenants: [], modules: [], plans: [] });
         setAccounts([]);
+        setSalesInvoices([]);
+        setPurchaseInvoices([]);
+        setTrialBalance([]);
         setSelectedTenantId('');
         setError('Session expired. Please sign in again.');
         return;
@@ -246,6 +284,34 @@ export default function Home() {
     }
   }, []);
 
+  const loadReports = useCallback(async (token: string, tenantId: string, fiscalYearId?: string | null) => {
+    if (!tenantId) {
+      setSalesInvoices([]);
+      setPurchaseInvoices([]);
+      setTrialBalance([]);
+      return;
+    }
+    try {
+      const [nextSalesInvoices, nextPurchaseInvoices, nextTrialBalance] = await Promise.all([
+        apiRequest<SalesInvoice[]>(`/api/accounting/sales-invoices?tenantId=${encodeURIComponent(tenantId)}`, token),
+        apiRequest<PurchaseInvoice[]>(`/api/accounting/purchase-invoices?tenantId=${encodeURIComponent(tenantId)}`, token),
+        fiscalYearId
+          ? apiRequest<TrialBalanceRow[]>(
+              `/api/accounting/trial-balance?tenantId=${encodeURIComponent(tenantId)}&fiscalYearId=${encodeURIComponent(
+                fiscalYearId,
+              )}`,
+              token,
+            )
+          : Promise.resolve([]),
+      ]);
+      setSalesInvoices(nextSalesInvoices);
+      setPurchaseInvoices(nextPurchaseInvoices);
+      setTrialBalance(nextTrialBalance);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to load reports');
+    }
+  }, []);
+
   useEffect(() => {
     if (session && selectedTenant?.id) void loadAccounts(session.token, selectedTenant.id);
   }, [loadAccounts, selectedTenant?.id, session]);
@@ -257,6 +323,12 @@ export default function Home() {
   useEffect(() => {
     if (session && selectedTenant?.id) void loadInventory(session.token, selectedTenant.id);
   }, [loadInventory, selectedTenant?.id, session]);
+
+  useEffect(() => {
+    if (session && selectedTenant?.id) {
+      void loadReports(session.token, selectedTenant.id, selectedTenant.defaultFiscalYearId);
+    }
+  }, [loadReports, selectedTenant?.defaultFiscalYearId, selectedTenant?.id, session]);
 
   async function login(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -288,6 +360,9 @@ export default function Home() {
     setAccounts([]);
     setCustomers([]);
     setVendors([]);
+    setSalesInvoices([]);
+    setPurchaseInvoices([]);
+    setTrialBalance([]);
     setItems([]);
     setWarehouses([]);
     setSelectedTenantId('');
@@ -513,7 +588,11 @@ export default function Home() {
 
   async function createInvoice(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!session || !selectedTenant?.defaultFiscalYearId) return;
+    if (!session || !selectedTenant) return;
+    if (invoiceMissingReason) {
+      setError(invoiceMissingReason);
+      return;
+    }
 
     setActionBusy('invoice-create');
     setError('');
@@ -558,6 +637,7 @@ export default function Home() {
       });
 
       setInvoiceForm((current) => ({ ...current, invoiceNo: '', quantity: '1' }));
+      await loadReports(session.token, selectedTenant.id, selectedTenant.defaultFiscalYearId);
       setNotice(invoiceForm.kind === 'sales' ? 'Sales invoice posted' : 'Purchase invoice posted');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to post invoice');
@@ -1136,7 +1216,7 @@ export default function Home() {
             </div>
           </div>
 
-          <form className="form-grid form-grid-invoice" onSubmit={createInvoice}>
+          <form className="form-grid form-grid-invoice" noValidate onSubmit={createInvoice}>
             <label>
               Type
               <select
@@ -1308,25 +1388,122 @@ export default function Home() {
             <div className="form-actions">
               <button
                 className="primary-button"
-                disabled={
-                  !selectedTenant?.defaultFiscalYearId ||
-                  !invoicePartyId ||
-                  !invoiceItemId ||
-                  !invoiceRate ||
-                  (!receivableAccountId && invoiceForm.kind === 'sales') ||
-                  (!salesAccountId && invoiceForm.kind === 'sales') ||
-                  (!vatPayableAccountId && invoiceForm.kind === 'sales') ||
-                  (!payableAccountId && invoiceForm.kind === 'purchase') ||
-                  (!purchaseAccountId && invoiceForm.kind === 'purchase') ||
-                  (!vatReceivableAccountId && invoiceForm.kind === 'purchase') ||
-                  actionBusy === 'invoice-create'
-                }
+                disabled={actionBusy === 'invoice-create'}
                 type="submit"
+                title={invoiceMissingReason || 'Post invoice'}
               >
                 {actionBusy === 'invoice-create' ? 'Posting...' : 'Post Invoice'}
               </button>
             </div>
           </form>
+          {invoiceMissingReason ? <p className="muted form-help">{invoiceMissingReason}</p> : null}
+        </section>
+
+        <section className="section-block">
+          <div className="section-heading">
+            <div>
+              <h2>Accounting Reports</h2>
+              <p className="muted">Review posted invoices and current trial balance for the selected fiscal year.</p>
+            </div>
+            <button
+              className="icon-button"
+              disabled={!selectedTenant || actionBusy === 'reports-refresh'}
+              onClick={async () => {
+                if (!session || !selectedTenant) return;
+                setActionBusy('reports-refresh');
+                try {
+                  await loadReports(session.token, selectedTenant.id, selectedTenant.defaultFiscalYearId);
+                } finally {
+                  setActionBusy('');
+                }
+              }}
+              type="button"
+            >
+              <RefreshCw size={16} />
+            </button>
+          </div>
+
+          <table className="table subtable">
+            <thead>
+              <tr>
+                <th>Sales Invoice</th>
+                <th>Customer</th>
+                <th>Date</th>
+                <th>Total</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {salesInvoices.slice(0, 8).map((invoice) => (
+                <tr key={invoice.id}>
+                  <td>{invoice.invoiceNo}</td>
+                  <td>{invoice.customer.name}</td>
+                  <td>{invoice.dateAd.slice(0, 10)}</td>
+                  <td>{formatAmount(invoice.total)}</td>
+                  <td>
+                    <span className="badge badge-ok">{invoice.status}</span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+
+          <table className="table subtable">
+            <thead>
+              <tr>
+                <th>Purchase Invoice</th>
+                <th>Vendor</th>
+                <th>Date</th>
+                <th>Total</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {purchaseInvoices.slice(0, 8).map((invoice) => (
+                <tr key={invoice.id}>
+                  <td>{invoice.invoiceNo}</td>
+                  <td>{invoice.vendor.name}</td>
+                  <td>{invoice.dateAd.slice(0, 10)}</td>
+                  <td>{formatAmount(invoice.total)}</td>
+                  <td>
+                    <span className="badge badge-ok">{invoice.status}</span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+
+          <table className="table subtable">
+            <thead>
+              <tr>
+                <th>Account</th>
+                <th>Type</th>
+                <th>Debit</th>
+                <th>Credit</th>
+                <th>Balance</th>
+              </tr>
+            </thead>
+            <tbody>
+              {trialBalance.map((row) => (
+                <tr key={row.accountId}>
+                  <td>
+                    {row.code} - {row.name}
+                  </td>
+                  <td>{row.type}</td>
+                  <td>{formatAmount(row.debit)}</td>
+                  <td>{formatAmount(row.credit)}</td>
+                  <td>{formatAmount(row.balance)}</td>
+                </tr>
+              ))}
+              <tr>
+                <td>Total</td>
+                <td>Trial</td>
+                <td>{formatAmount(trialDebitTotal)}</td>
+                <td>{formatAmount(trialCreditTotal)}</td>
+                <td>{formatAmount(trialDebitTotal - trialCreditTotal)}</td>
+              </tr>
+            </tbody>
+          </table>
         </section>
 
         <section className="section-block">
