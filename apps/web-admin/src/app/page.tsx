@@ -3,7 +3,17 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { Building2, CalendarDays, LogOut, PackageCheck, ReceiptText, RefreshCw, ShieldCheck } from 'lucide-react';
 import { useKeyboardShortcuts } from '../hooks/use-keyboard-shortcuts';
-import { apiBaseUrl, apiRequest, ChartAccount, LicensePlan, LoginResponse, ModuleCatalogItem, Tenant } from '../lib/api';
+import {
+  apiBaseUrl,
+  apiRequest,
+  ChartAccount,
+  InventoryItem,
+  LicensePlan,
+  LoginResponse,
+  ModuleCatalogItem,
+  Tenant,
+  Warehouse,
+} from '../lib/api';
 import { formatDualDate } from '../lib/calendar';
 
 interface Session {
@@ -29,6 +39,8 @@ export default function Home() {
   const [password, setPassword] = useState('ChangeMe123!');
   const [data, setData] = useState<DashboardData>({ tenants: [], modules: [], plans: [] });
   const [accounts, setAccounts] = useState<ChartAccount[]>([]);
+  const [items, setItems] = useState<InventoryItem[]>([]);
+  const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [selectedTenantId, setSelectedTenantId] = useState('');
   const today = '2026-07-02';
   const nextYear = '2027-07-02';
@@ -50,6 +62,18 @@ export default function Home() {
     code: '',
     name: '',
     type: 'ASSET',
+  });
+  const [itemForm, setItemForm] = useState({
+    sku: '',
+    name: '',
+    unit: 'pcs',
+    saleRate: '0',
+    purchaseRate: '0',
+    vatRate: '13',
+  });
+  const [warehouseForm, setWarehouseForm] = useState({
+    code: '',
+    name: '',
   });
   const [loading, setLoading] = useState(false);
   const [actionBusy, setActionBusy] = useState('');
@@ -136,9 +160,31 @@ export default function Home() {
     }
   }, []);
 
+  const loadInventory = useCallback(async (token: string, tenantId: string) => {
+    if (!tenantId) {
+      setItems([]);
+      setWarehouses([]);
+      return;
+    }
+    try {
+      const [nextItems, nextWarehouses] = await Promise.all([
+        apiRequest<InventoryItem[]>(`/api/inventory/items?tenantId=${encodeURIComponent(tenantId)}`, token),
+        apiRequest<Warehouse[]>(`/api/inventory/warehouses?tenantId=${encodeURIComponent(tenantId)}`, token),
+      ]);
+      setItems(nextItems);
+      setWarehouses(nextWarehouses);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to load inventory setup');
+    }
+  }, []);
+
   useEffect(() => {
     if (session && selectedTenant?.id) void loadAccounts(session.token, selectedTenant.id);
   }, [loadAccounts, selectedTenant?.id, session]);
+
+  useEffect(() => {
+    if (session && selectedTenant?.id) void loadInventory(session.token, selectedTenant.id);
+  }, [loadInventory, selectedTenant?.id, session]);
 
   async function login(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -168,6 +214,8 @@ export default function Home() {
     setSession(null);
     setData({ tenants: [], modules: [], plans: [] });
     setAccounts([]);
+    setItems([]);
+    setWarehouses([]);
     setSelectedTenantId('');
   }
 
@@ -299,6 +347,62 @@ export default function Home() {
       setNotice('Account created');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to create account');
+    } finally {
+      setActionBusy('');
+    }
+  }
+
+  async function createItem(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!session || !selectedTenant) return;
+
+    setActionBusy('item-create');
+    setError('');
+    setNotice('');
+    try {
+      await apiRequest('/api/inventory/items', session.token, {
+        method: 'POST',
+        body: JSON.stringify({
+          tenantId: selectedTenant.id,
+          sku: itemForm.sku,
+          name: itemForm.name,
+          unit: itemForm.unit,
+          saleRate: Number(itemForm.saleRate),
+          purchaseRate: Number(itemForm.purchaseRate),
+          vatRate: Number(itemForm.vatRate),
+        }),
+      });
+      setItemForm({ sku: '', name: '', unit: 'pcs', saleRate: '0', purchaseRate: '0', vatRate: '13' });
+      await loadInventory(session.token, selectedTenant.id);
+      setNotice('Item created');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to create item');
+    } finally {
+      setActionBusy('');
+    }
+  }
+
+  async function createWarehouse(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!session || !selectedTenant) return;
+
+    setActionBusy('warehouse-create');
+    setError('');
+    setNotice('');
+    try {
+      await apiRequest('/api/inventory/warehouses', session.token, {
+        method: 'POST',
+        body: JSON.stringify({
+          tenantId: selectedTenant.id,
+          code: warehouseForm.code,
+          name: warehouseForm.name,
+        }),
+      });
+      setWarehouseForm({ code: '', name: '' });
+      await loadInventory(session.token, selectedTenant.id);
+      setNotice('Warehouse created');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to create warehouse');
     } finally {
       setActionBusy('');
     }
@@ -752,6 +856,156 @@ export default function Home() {
                   <td>
                     <span className={account.active ? 'badge badge-ok' : 'badge'}>
                       {account.active ? 'ACTIVE' : 'INACTIVE'}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+
+        <section className="section-block">
+          <div className="section-heading">
+            <div>
+              <h2>Inventory Setup</h2>
+              <p className="muted">Create stock items and warehouse locations for the selected company.</p>
+            </div>
+          </div>
+
+          <form className="form-grid form-grid-item" onSubmit={createItem}>
+            <label>
+              SKU
+              <input
+                required
+                value={itemForm.sku}
+                onChange={(event) => setItemForm({ ...itemForm, sku: event.target.value })}
+              />
+            </label>
+            <label>
+              Item name
+              <input
+                required
+                value={itemForm.name}
+                onChange={(event) => setItemForm({ ...itemForm, name: event.target.value })}
+              />
+            </label>
+            <label>
+              Unit
+              <input
+                required
+                value={itemForm.unit}
+                onChange={(event) => setItemForm({ ...itemForm, unit: event.target.value })}
+              />
+            </label>
+            <label>
+              Sale rate
+              <input
+                required
+                min="0"
+                step="0.01"
+                type="number"
+                value={itemForm.saleRate}
+                onChange={(event) => setItemForm({ ...itemForm, saleRate: event.target.value })}
+              />
+            </label>
+            <label>
+              Purchase rate
+              <input
+                required
+                min="0"
+                step="0.01"
+                type="number"
+                value={itemForm.purchaseRate}
+                onChange={(event) => setItemForm({ ...itemForm, purchaseRate: event.target.value })}
+              />
+            </label>
+            <label>
+              VAT %
+              <input
+                required
+                min="0"
+                step="0.01"
+                type="number"
+                value={itemForm.vatRate}
+                onChange={(event) => setItemForm({ ...itemForm, vatRate: event.target.value })}
+              />
+            </label>
+            <div className="form-actions">
+              <button className="primary-button" disabled={!selectedTenant || actionBusy === 'item-create'} type="submit">
+                {actionBusy === 'item-create' ? 'Creating...' : 'Create Item'}
+              </button>
+            </div>
+          </form>
+
+          <form className="form-grid form-grid-warehouse" onSubmit={createWarehouse}>
+            <label>
+              Warehouse code
+              <input
+                required
+                value={warehouseForm.code}
+                onChange={(event) => setWarehouseForm({ ...warehouseForm, code: event.target.value })}
+              />
+            </label>
+            <label>
+              Warehouse name
+              <input
+                required
+                value={warehouseForm.name}
+                onChange={(event) => setWarehouseForm({ ...warehouseForm, name: event.target.value })}
+              />
+            </label>
+            <div className="form-actions">
+              <button
+                className="primary-button"
+                disabled={!selectedTenant || actionBusy === 'warehouse-create'}
+                type="submit"
+              >
+                {actionBusy === 'warehouse-create' ? 'Creating...' : 'Create Warehouse'}
+              </button>
+            </div>
+          </form>
+
+          <table className="table subtable">
+            <thead>
+              <tr>
+                <th>SKU</th>
+                <th>Item</th>
+                <th>Unit</th>
+                <th>Sale</th>
+                <th>Purchase</th>
+                <th>VAT</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((item) => (
+                <tr key={item.id}>
+                  <td>{item.sku}</td>
+                  <td>{item.name}</td>
+                  <td>{item.unit}</td>
+                  <td>{item.saleRate}</td>
+                  <td>{item.purchaseRate}</td>
+                  <td>{item.vatRate}%</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+
+          <table className="table subtable">
+            <thead>
+              <tr>
+                <th>Warehouse Code</th>
+                <th>Warehouse</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {warehouses.map((warehouse) => (
+                <tr key={warehouse.id}>
+                  <td>{warehouse.code}</td>
+                  <td>{warehouse.name}</td>
+                  <td>
+                    <span className={warehouse.active ? 'badge badge-ok' : 'badge'}>
+                      {warehouse.active ? 'ACTIVE' : 'INACTIVE'}
                     </span>
                   </td>
                 </tr>

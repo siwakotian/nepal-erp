@@ -70,6 +70,26 @@ export interface ChartAccount {
   parentId?: string | null;
 }
 
+export interface InventoryItem {
+  id: string;
+  tenantId: string;
+  sku: string;
+  name: string;
+  unit: string;
+  saleRate: string;
+  purchaseRate: string;
+  vatRate: string;
+  active: boolean;
+}
+
+export interface Warehouse {
+  id: string;
+  tenantId: string;
+  name: string;
+  code: string;
+  active: boolean;
+}
+
 export function apiBaseUrl() {
   const configured = process.env.NEXT_PUBLIC_API_URL;
   if (configured) return configured.replace(/\/$/, '');

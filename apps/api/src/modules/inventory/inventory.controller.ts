@@ -17,6 +17,18 @@ import { InventoryService } from './inventory.service';
 export class InventoryController {
   constructor(private readonly inventory: InventoryService) {}
 
+  @Get('items')
+  @Permissions('inventory.reports.read')
+  items(@Query('tenantId') tenantId: string) {
+    return this.inventory.items(tenantId);
+  }
+
+  @Get('warehouses')
+  @Permissions('inventory.reports.read')
+  warehouses(@Query('tenantId') tenantId: string) {
+    return this.inventory.warehouses(tenantId);
+  }
+
   @Post('items')
   @Permissions('inventory.items.create')
   createItem(@Body() dto: CreateItemDto, @CurrentUser() user: RequestUser) {

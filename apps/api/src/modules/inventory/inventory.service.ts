@@ -11,6 +11,20 @@ export class InventoryService {
     private readonly audit: AuditLogService,
   ) {}
 
+  items(tenantId: string) {
+    return this.prisma.item.findMany({
+      where: { tenantId },
+      orderBy: [{ sku: 'asc' }],
+    });
+  }
+
+  warehouses(tenantId: string) {
+    return this.prisma.warehouse.findMany({
+      where: { tenantId },
+      orderBy: [{ code: 'asc' }],
+    });
+  }
+
   async createItem(dto: CreateItemDto, actorId?: string) {
     const item = await this.prisma.item.create({
       data: { ...dto, vatRate: dto.vatRate ?? 13 },

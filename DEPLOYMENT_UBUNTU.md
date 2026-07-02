@@ -269,6 +269,7 @@ The Developer Panel includes live controls for:
 - assigning or renewing a license plan
 - enabling or disabling modules and industry add-ons
 - creating and reviewing chart-of-account ledgers
+- creating and reviewing inventory items and warehouses
 - viewing branch, user, POS terminal, VAT/PAN, and calendar status
 
 When a company is created from the panel, the API creates a head-office branch, enables default modules, assigns an Admin role to the first user, and assigns the Starter license if the seed data exists.

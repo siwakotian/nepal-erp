@@ -265,6 +265,22 @@ button:disabled {
   grid-template-columns: minmax(120px, 1fr) minmax(260px, 2fr) minmax(160px, 1fr) auto;
 }
 
+.form-grid-item {
+  grid-template-columns:
+    minmax(120px, 1fr)
+    minmax(220px, 2fr)
+    minmax(90px, 0.7fr)
+    minmax(120px, 1fr)
+    minmax(120px, 1fr)
+    minmax(90px, 0.7fr)
+    auto;
+}
+
+.form-grid-warehouse {
+  grid-template-columns: minmax(160px, 1fr) minmax(260px, 2fr) auto;
+  margin-top: 12px;
+}
+
 .form-grid label {
   display: grid;
   gap: 6px;
