@@ -2,9 +2,9 @@ services:
   postgres:
     image: postgres:16-alpine
     environment:
-      POSTGRES_DB: nepal_erp
-      POSTGRES_USER: erp
-      POSTGRES_PASSWORD: erp
+      POSTGRES_DB: ${POSTGRES_DB:-nepal_erp}
+      POSTGRES_USER: ${POSTGRES_USER:-erp}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-erp}
     ports:
       - "5432:5432"
     volumes:
@@ -27,7 +27,7 @@ services:
     env_file:
       - .env
     environment:
-      DATABASE_URL: ${DATABASE_URL:-postgresql://erp:erp@postgres:5432/nepal_erp?schema=public}
+      DATABASE_URL: ${DATABASE_URL:-postgresql://${POSTGRES_USER:-erp}:${POSTGRES_PASSWORD:-erp}@postgres:5432/${POSTGRES_DB:-nepal_erp}?schema=public}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379}
     depends_on:
       postgres:

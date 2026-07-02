@@ -81,6 +81,9 @@ nano .env
 Set strong production values:
 
 ```env
+POSTGRES_DB="nepal_erp"
+POSTGRES_USER="erp"
+POSTGRES_PASSWORD="CHANGE_DB_PASSWORD"
 DATABASE_URL="postgresql://erp:CHANGE_DB_PASSWORD@postgres:5432/nepal_erp?schema=public"
 REDIS_URL="redis://redis:6379"
 JWT_ACCESS_SECRET="use-a-long-random-secret"
@@ -92,7 +95,36 @@ SUPERADMIN_PASSWORD="change-this-before-first-login"
 NEXT_PUBLIC_API_URL="https://api.yourdomain.com"
 ```
 
-Also update `docker-compose.yml` so the PostgreSQL password matches `DATABASE_URL`.
+`POSTGRES_PASSWORD` and the password inside `DATABASE_URL` must match. If the database volume already exists, changing `POSTGRES_PASSWORD` will not change the existing database password.
+
+Before running Prisma commands, confirm the API container can see `DATABASE_URL`:
+
+```bash
+docker compose run --rm api printenv DATABASE_URL
+```
+
+If this prints nothing, you are probably not running commands from `/opt/nepal-erp`, or `.env` does not contain `DATABASE_URL`.
+
+If Prisma reports `P1000: Authentication failed`, compare the API password and Postgres password:
+
+```bash
+docker compose run --rm api printenv DATABASE_URL
+docker compose exec postgres printenv POSTGRES_USER
+docker compose exec postgres printenv POSTGRES_PASSWORD
+docker compose exec postgres printenv POSTGRES_DB
+```
+
+For a fresh server, the simplest fix is to make `.env` consistent, then recreate the database volume:
+
+```bash
+docker compose down -v
+docker compose up -d postgres redis
+docker compose run --rm api pnpm prisma:push
+docker compose run --rm api pnpm prisma:seed
+docker compose up -d
+```
+
+`docker compose down -v` deletes database data. Do not use it if the server already has real business data.
 
 For production, do not expose PostgreSQL or Redis publicly. Remove these port mappings unless you specifically need private administrative access:
 
@@ -119,6 +151,8 @@ If Docker build fails with `ERR_PNPM_IGNORED_BUILDS`, pull the latest project fi
 git pull
 docker compose build --no-cache
 ```
+
+If Prisma reports `libssl.so.1.1: No such file or directory`, pull the latest project files and rebuild without cache. The API image installs OpenSSL and generates the Prisma client for Alpine Linux with OpenSSL 3.
 
 For the current scaffold, if Prisma migration files have not been generated yet, initialize the database with:
 
