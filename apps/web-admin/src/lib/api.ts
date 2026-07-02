@@ -1,0 +1,88 @@
+export interface AuthUser {
+  sub: string;
+  tenantId?: string;
+  email: string;
+  isSuperadmin: boolean;
+  permissions: string[];
+}
+
+export interface LoginResponse {
+  accessToken: string;
+  refreshToken: string;
+  user: AuthUser;
+}
+
+export interface LicensePlan {
+  id: string;
+  name: string;
+  userLimit: number;
+  branchLimit: number;
+  posTerminalLimit: number;
+  gracePeriodDays: number;
+}
+
+export interface TenantLicense {
+  id: string;
+  status: string;
+  expiresAt: string;
+  plan: LicensePlan;
+}
+
+export interface TenantModule {
+  id: string;
+  enabled: boolean;
+  expiresAt?: string | null;
+  module: {
+    key: string;
+    name: string;
+    category: string;
+    defaultEnabled: boolean;
+  };
+}
+
+export interface Tenant {
+  id: string;
+  name: string;
+  legalName?: string | null;
+  panVatNumber?: string | null;
+  status: string;
+  defaultCalendar: string;
+  branches: Array<{ id: string; name: string; code: string; active: boolean }>;
+  tenantModules: TenantModule[];
+  licenses: TenantLicense[];
+}
+
+export interface ModuleCatalogItem {
+  id: string;
+  key: string;
+  name: string;
+  category: string;
+  defaultEnabled: boolean;
+}
+
+export function apiBaseUrl() {
+  const configured = process.env.NEXT_PUBLIC_API_URL;
+  if (configured) return configured.replace(/\/$/, '');
+  if (typeof window !== 'undefined') {
+    return `${window.location.protocol}//${window.location.hostname}:3001`;
+  }
+  return 'http://localhost:3001';
+}
+
+export async function apiRequest<T>(path: string, token?: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(`${apiBaseUrl()}${path}`, {
+    ...init,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...init?.headers,
+    },
+  });
+
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({ message: response.statusText }));
+    throw new Error(Array.isArray(body.message) ? body.message.join(', ') : body.message);
+  }
+
+  return response.json() as Promise<T>;
+}

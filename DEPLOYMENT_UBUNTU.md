@@ -192,12 +192,55 @@ Expected response:
 {"status":"ok","database":"ok","timestamp":"..."}
 ```
 
+If `curl` returns `Recv failure: Connection reset by peer`, first confirm you are using `http://`, not `https://`, on port `3001`. The API container serves plain HTTP; HTTPS should terminate at Nginx.
+
+Run these checks:
+
+```bash
+curl -v http://127.0.0.1:3001/api/health
+docker compose exec api wget -qO- http://127.0.0.1:3001/api/health
+docker compose logs --tail=100 api
+```
+
+If the inside-container `wget` works but host `curl` fails, the issue is Docker port publishing or host firewall. If both fail while the logs say Nest started, rebuild the API container from the latest files:
+
+```bash
+docker compose build --no-cache api
+docker compose up -d api
+```
+
 Default ports before Nginx:
 
 - Web admin: `http://SERVER_IP:3000`
 - API: `http://SERVER_IP:3001/api`
 
-## 6. Nginx Reverse Proxy
+## 6. First Login
+
+After the API and web admin are running, open:
+
+```text
+http://SERVER_IP:3000
+```
+
+The web admin login calls the API at the same host on port `3001` when `NEXT_PUBLIC_API_URL` is not baked into the frontend build.
+
+Seeded local credentials:
+
+```text
+Email: superadmin@local.erp
+Password: ChangeMe123!
+```
+
+If you changed `SUPERADMIN_EMAIL` or `SUPERADMIN_PASSWORD` before running `pnpm prisma:seed`, use those values instead.
+
+After frontend or API code changes, rebuild both services:
+
+```bash
+docker compose build api web-admin
+docker compose up -d api web-admin
+```
+
+## 7. Nginx Reverse Proxy
 
 Install Nginx and Certbot:
 
@@ -255,12 +298,12 @@ Issue SSL:
 sudo certbot --nginx -d erp.yourdomain.com -d api.yourdomain.com
 ```
 
-## 7. Update Deployment
+## 8. Update Deployment
 
 ```bash
 cd /opt/nepal-erp
 git pull
-docker compose build
+docker compose build api web-admin
 docker compose run --rm api pnpm prisma:deploy
 docker compose up -d
 docker compose logs -f api
@@ -268,7 +311,7 @@ docker compose logs -f api
 
 If migrations are not committed yet, use `pnpm prisma:push` instead of `pnpm prisma:deploy`.
 
-## 8. Backup and Restore
+## 9. Backup and Restore
 
 Create backup directory:
 
@@ -301,7 +344,7 @@ Add:
 0 2 * * * cd /opt/nepal-erp && docker compose exec -T postgres pg_dump -U erp -d nepal_erp > /opt/backups/nepal-erp/nepal_erp_$(date +\%F_\%H-\%M).sql
 ```
 
-## 9. Production Checklist
+## 10. Production Checklist
 
 - Use long random JWT secrets.
 - Change the default superadmin password.

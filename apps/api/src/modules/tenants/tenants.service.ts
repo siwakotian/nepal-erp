@@ -12,7 +12,14 @@ export class TenantsService {
   ) {}
 
   list() {
-    return this.prisma.tenant.findMany({ include: { licenses: { include: { plan: true } } } });
+    return this.prisma.tenant.findMany({
+      include: {
+        branches: true,
+        tenantModules: { include: { module: true } },
+        licenses: { include: { plan: true }, orderBy: { expiresAt: 'desc' } },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
   }
 
   async create(dto: CreateTenantDto, actorId?: string) {
