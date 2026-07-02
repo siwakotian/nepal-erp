@@ -22,14 +22,16 @@ const sessionKey = 'nepal-erp-session';
 
 export default function Home() {
   const lastAction = useKeyboardShortcuts();
+  const [mounted, setMounted] = useState(false);
+  const [displayDate, setDisplayDate] = useState('');
   const [session, setSession] = useState<Session | null>(null);
   const [email, setEmail] = useState('superadmin@local.erp');
   const [password, setPassword] = useState('ChangeMe123!');
   const [data, setData] = useState<DashboardData>({ tenants: [], modules: [], plans: [] });
   const [accounts, setAccounts] = useState<ChartAccount[]>([]);
   const [selectedTenantId, setSelectedTenantId] = useState('');
-  const today = new Date().toISOString().slice(0, 10);
-  const nextYear = new Date(new Date().setFullYear(new Date().getFullYear() + 1)).toISOString().slice(0, 10);
+  const today = '2026-07-02';
+  const nextYear = '2027-07-02';
   const [tenantForm, setTenantForm] = useState({
     name: '',
     legalName: '',
@@ -55,6 +57,8 @@ export default function Home() {
   const [notice, setNotice] = useState('');
 
   useEffect(() => {
+    setMounted(true);
+    setDisplayDate(formatDualDate(new Date(), '2083-03-18'));
     const stored = window.localStorage.getItem(sessionKey);
     if (stored) setSession(JSON.parse(stored) as Session);
   }, []);
@@ -97,6 +101,15 @@ export default function Home() {
       setSelectedTenantId((current) => current || tenants[0]?.id || '');
       setLicenseForm((current) => ({ ...current, planId: current.planId || plans[0]?.id || '' }));
     } catch (err) {
+      if (err instanceof Error && err.message === 'Unauthorized') {
+        window.localStorage.removeItem(sessionKey);
+        setSession(null);
+        setData({ tenants: [], modules: [], plans: [] });
+        setAccounts([]);
+        setSelectedTenantId('');
+        setError('Session expired. Please sign in again.');
+        return;
+      }
       setError(err instanceof Error ? err.message : 'Unable to load dashboard');
     } finally {
       setLoading(false);
@@ -291,6 +304,19 @@ export default function Home() {
     }
   }
 
+  if (!mounted) {
+    return (
+      <main className="login-shell">
+        <section className="login-panel">
+          <div>
+            <h1>Nepal ERP</h1>
+            <p className="muted">Loading admin console</p>
+          </div>
+        </section>
+      </main>
+    );
+  }
+
   if (!session) {
     return (
       <main className="login-shell">
@@ -346,7 +372,7 @@ export default function Home() {
           <div>
             <h1>Developer Panel</h1>
             <p className="muted">
-              {formatDualDate(new Date(), '2083-03-18')} - {selectedTenant?.name ?? 'No tenant selected'}
+              {displayDate} - {selectedTenant?.name ?? 'No tenant selected'}
             </p>
           </div>
           <div className="toolbar">

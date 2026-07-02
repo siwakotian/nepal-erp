@@ -253,6 +253,14 @@ docker compose build api web-admin
 docker compose up -d api web-admin
 ```
 
+If the browser console shows React error `#418` or API calls return `401 Unauthorized` after a rebuild, clear the old browser session and hard-refresh:
+
+```text
+Developer tools -> Application -> Local storage -> clear nepal-erp-session
+```
+
+Then reload the page and sign in again.
+
 The Developer Panel includes live controls for:
 
 - creating a new company with first admin user
