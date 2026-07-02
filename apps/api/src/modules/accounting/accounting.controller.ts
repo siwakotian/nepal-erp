@@ -1,0 +1,44 @@
+import { Body, Controller, Get, Post, Query, UseGuards } from '@nestjs/common';
+import { AuthGuard } from '@nestjs/passport';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { RequireModule } from '../../common/decorators/module-key.decorator';
+import { Permissions } from '../../common/decorators/permissions.decorator';
+import { LicenseGuard } from '../../common/guards/license.guard';
+import { ModuleEnabledGuard } from '../../common/guards/module-enabled.guard';
+import { PermissionsGuard } from '../../common/guards/permissions.guard';
+import { RequestUser } from '../../common/types/request-user';
+import { AccountingService } from './accounting.service';
+import { CreateJournalEntryDto } from './dto/create-journal-entry.dto';
+import { CreatePurchaseInvoiceDto } from './dto/create-purchase-invoice.dto';
+import { CreateSalesInvoiceDto } from './dto/create-sales-invoice.dto';
+
+@RequireModule('accounting')
+@UseGuards(AuthGuard('jwt'), LicenseGuard, ModuleEnabledGuard, PermissionsGuard)
+@Controller('accounting')
+export class AccountingController {
+  constructor(private readonly accounting: AccountingService) {}
+
+  @Post('journals')
+  @Permissions('accounting.journals.create')
+  createJournal(@Body() dto: CreateJournalEntryDto, @CurrentUser() user: RequestUser) {
+    return this.accounting.createJournal(dto, user.sub);
+  }
+
+  @Post('sales-invoices')
+  @Permissions('accounting.sales.create')
+  createSalesInvoice(@Body() dto: CreateSalesInvoiceDto, @CurrentUser() user: RequestUser) {
+    return this.accounting.createSalesInvoice(dto, user.sub);
+  }
+
+  @Post('purchase-invoices')
+  @Permissions('accounting.purchases.create')
+  createPurchaseInvoice(@Body() dto: CreatePurchaseInvoiceDto, @CurrentUser() user: RequestUser) {
+    return this.accounting.createPurchaseInvoice(dto, user.sub);
+  }
+
+  @Get('trial-balance')
+  @Permissions('accounting.reports.read')
+  trialBalance(@Query('tenantId') tenantId: string, @Query('fiscalYearId') fiscalYearId: string) {
+    return this.accounting.trialBalance(tenantId, fiscalYearId);
+  }
+}

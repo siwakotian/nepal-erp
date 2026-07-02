@@ -1,0 +1,440 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum TenantStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+}
+
+enum CalendarPreference {
+  AD
+  BS
+  BOTH
+}
+
+enum ModuleCategory {
+  CORE
+  ADDON
+  INDUSTRY
+}
+
+enum LicenseStatus {
+  ACTIVE
+  EXPIRED
+  GRACE
+  SUSPENDED
+}
+
+enum AccountType {
+  ASSET
+  LIABILITY
+  EQUITY
+  INCOME
+  EXPENSE
+}
+
+enum JournalSource {
+  MANUAL
+  SALES_INVOICE
+  PURCHASE_INVOICE
+  POS
+  PAYMENT
+  RECEIPT
+}
+
+enum StockMovementType {
+  PURCHASE
+  SALE
+  TRANSFER
+  ADJUSTMENT
+  POS_SALE
+}
+
+enum InvoiceStatus {
+  DRAFT
+  POSTED
+  CANCELLED
+}
+
+model Tenant {
+  id                 String             @id @default(cuid())
+  name               String
+  legalName          String?
+  panVatNumber       String?
+  status             TenantStatus       @default(ACTIVE)
+  defaultCalendar    CalendarPreference @default(BOTH)
+  defaultFiscalYearId String?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+  branches           Branch[]
+  users              User[]
+  roles              Role[]
+  tenantModules      TenantModule[]
+  licenses           TenantLicense[]
+  fiscalYears        FiscalYear[]
+  accounts           ChartOfAccount[]
+  journalEntries     JournalEntry[]
+  customers          Customer[]
+  vendors            Vendor[]
+  items              Item[]
+  warehouses         Warehouse[]
+  salesInvoices      SalesInvoice[]
+  purchaseInvoices   PurchaseInvoice[]
+  auditLogs          AuditLog[]
+}
+
+model Branch {
+  id        String   @id @default(cuid())
+  tenantId  String
+  name      String
+  code      String
+  address   String?
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  tenant    Tenant   @relation(fields: [tenantId], references: [id])
+
+  @@unique([tenantId, code])
+}
+
+model User {
+  id           String     @id @default(cuid())
+  tenantId     String?
+  email        String     @unique
+  passwordHash String
+  fullName     String
+  isSuperadmin Boolean    @default(false)
+  active       Boolean    @default(true)
+  refreshHash  String?
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+  tenant       Tenant?    @relation(fields: [tenantId], references: [id])
+  userRoles    UserRole[]
+  auditLogs    AuditLog[]
+}
+
+model Role {
+  id          String           @id @default(cuid())
+  tenantId    String?
+  name        String
+  description String?
+  system      Boolean          @default(false)
+  tenant      Tenant?          @relation(fields: [tenantId], references: [id])
+  users       UserRole[]
+  permissions RolePermission[]
+
+  @@unique([tenantId, name])
+}
+
+model Permission {
+  id          String           @id @default(cuid())
+  key         String           @unique
+  description String?
+  roles       RolePermission[]
+}
+
+model UserRole {
+  userId String
+  roleId String
+  user   User   @relation(fields: [userId], references: [id])
+  role   Role   @relation(fields: [roleId], references: [id])
+
+  @@id([userId, roleId])
+}
+
+model RolePermission {
+  roleId       String
+  permissionId String
+  role         Role       @relation(fields: [roleId], references: [id])
+  permission   Permission @relation(fields: [permissionId], references: [id])
+
+  @@id([roleId, permissionId])
+}
+
+model Module {
+  id            String         @id @default(cuid())
+  key           String         @unique
+  name          String
+  category      ModuleCategory
+  description   String?
+  defaultEnabled Boolean       @default(false)
+  tenantModules TenantModule[]
+}
+
+model TenantModule {
+  id        String   @id @default(cuid())
+  tenantId  String
+  moduleId  String
+  enabled   Boolean  @default(false)
+  enabledAt DateTime?
+  expiresAt DateTime?
+  tenant    Tenant   @relation(fields: [tenantId], references: [id])
+  module    Module   @relation(fields: [moduleId], references: [id])
+
+  @@unique([tenantId, moduleId])
+}
+
+model LicensePlan {
+  id                 String          @id @default(cuid())
+  name               String          @unique
+  userLimit          Int
+  branchLimit        Int
+  posTerminalLimit   Int
+  backupAllowed      Boolean         @default(false)
+  apiAccessAllowed   Boolean         @default(false)
+  gracePeriodDays    Int             @default(7)
+  tenantLicenses     TenantLicense[]
+}
+
+model TenantLicense {
+  id        String        @id @default(cuid())
+  tenantId  String
+  planId    String
+  status    LicenseStatus @default(ACTIVE)
+  startsAt  DateTime
+  expiresAt DateTime
+  renewedAt DateTime?
+  tenant    Tenant        @relation(fields: [tenantId], references: [id])
+  plan      LicensePlan   @relation(fields: [planId], references: [id])
+}
+
+model FiscalYear {
+  id        String   @id @default(cuid())
+  tenantId  String
+  label     String
+  startAd   DateTime
+  endAd     DateTime
+  startBs   String
+  endBs     String
+  closed    Boolean  @default(false)
+  tenant    Tenant   @relation(fields: [tenantId], references: [id])
+  journals  JournalEntry[]
+  sales     SalesInvoice[]
+  purchases PurchaseInvoice[]
+
+  @@unique([tenantId, label])
+}
+
+model ChartOfAccount {
+  id          String      @id @default(cuid())
+  tenantId    String
+  code        String
+  name        String
+  type        AccountType
+  parentId    String?
+  active      Boolean     @default(true)
+  tenant      Tenant      @relation(fields: [tenantId], references: [id])
+  parent      ChartOfAccount? @relation("AccountTree", fields: [parentId], references: [id])
+  children    ChartOfAccount[] @relation("AccountTree")
+  debitLines  JournalEntryLine[] @relation("DebitAccount")
+  creditLines JournalEntryLine[] @relation("CreditAccount")
+
+  @@unique([tenantId, code])
+}
+
+model JournalEntry {
+  id             String             @id @default(cuid())
+  tenantId       String
+  fiscalYearId   String
+  voucherNo      String
+  dateAd         DateTime
+  dateBs         String?
+  source         JournalSource      @default(MANUAL)
+  narration      String?
+  posted         Boolean            @default(true)
+  createdAt      DateTime           @default(now())
+  tenant         Tenant             @relation(fields: [tenantId], references: [id])
+  fiscalYear     FiscalYear         @relation(fields: [fiscalYearId], references: [id])
+  lines          JournalEntryLine[]
+
+  @@unique([tenantId, voucherNo])
+}
+
+model JournalEntryLine {
+  id              String         @id @default(cuid())
+  tenantId        String
+  journalEntryId  String
+  debitAccountId  String?
+  creditAccountId String?
+  debit           Decimal        @default(0) @db.Decimal(18, 2)
+  credit          Decimal        @default(0) @db.Decimal(18, 2)
+  memo            String?
+  journalEntry    JournalEntry   @relation(fields: [journalEntryId], references: [id])
+  debitAccount    ChartOfAccount? @relation("DebitAccount", fields: [debitAccountId], references: [id])
+  creditAccount   ChartOfAccount? @relation("CreditAccount", fields: [creditAccountId], references: [id])
+}
+
+model Customer {
+  id          String   @id @default(cuid())
+  tenantId    String
+  name        String
+  panVatNo    String?
+  address     String?
+  phone       String?
+  email       String?
+  tenant      Tenant   @relation(fields: [tenantId], references: [id])
+  invoices    SalesInvoice[]
+}
+
+model Vendor {
+  id        String   @id @default(cuid())
+  tenantId  String
+  name      String
+  panVatNo  String?
+  address   String?
+  phone     String?
+  email     String?
+  tenant    Tenant   @relation(fields: [tenantId], references: [id])
+  invoices  PurchaseInvoice[]
+}
+
+model Item {
+  id          String   @id @default(cuid())
+  tenantId    String
+  sku         String
+  name        String
+  unit        String
+  saleRate    Decimal  @default(0) @db.Decimal(18, 2)
+  purchaseRate Decimal @default(0) @db.Decimal(18, 2)
+  vatRate     Decimal  @default(13) @db.Decimal(5, 2)
+  active      Boolean  @default(true)
+  tenant      Tenant   @relation(fields: [tenantId], references: [id])
+  salesItems  SalesInvoiceItem[]
+  purchaseItems PurchaseInvoiceItem[]
+  stockMovements StockMovement[]
+
+  @@unique([tenantId, sku])
+}
+
+model Warehouse {
+  id        String   @id @default(cuid())
+  tenantId  String
+  name      String
+  code      String
+  active    Boolean  @default(true)
+  tenant    Tenant   @relation(fields: [tenantId], references: [id])
+  movements StockMovement[]
+
+  @@unique([tenantId, code])
+}
+
+model StockMovement {
+  id          String            @id @default(cuid())
+  tenantId    String
+  itemId      String
+  warehouseId String
+  type        StockMovementType
+  quantity    Decimal           @db.Decimal(18, 3)
+  reference   String?
+  dateAd      DateTime
+  dateBs      String?
+  item        Item              @relation(fields: [itemId], references: [id])
+  warehouse   Warehouse         @relation(fields: [warehouseId], references: [id])
+}
+
+model SalesInvoice {
+  id            String             @id @default(cuid())
+  tenantId      String
+  customerId    String
+  fiscalYearId  String
+  invoiceNo     String
+  dateAd        DateTime
+  dateBs        String?
+  subtotal      Decimal            @db.Decimal(18, 2)
+  vatAmount     Decimal            @db.Decimal(18, 2)
+  total         Decimal            @db.Decimal(18, 2)
+  status        InvoiceStatus      @default(POSTED)
+  tenant        Tenant             @relation(fields: [tenantId], references: [id])
+  customer      Customer           @relation(fields: [customerId], references: [id])
+  fiscalYear    FiscalYear         @relation(fields: [fiscalYearId], references: [id])
+  items         SalesInvoiceItem[]
+
+  @@unique([tenantId, invoiceNo])
+}
+
+model SalesInvoiceItem {
+  id             String       @id @default(cuid())
+  tenantId       String
+  salesInvoiceId String
+  itemId         String
+  quantity       Decimal      @db.Decimal(18, 3)
+  rate           Decimal      @db.Decimal(18, 2)
+  vatRate        Decimal      @db.Decimal(5, 2)
+  amount         Decimal      @db.Decimal(18, 2)
+  invoice        SalesInvoice @relation(fields: [salesInvoiceId], references: [id])
+  item           Item         @relation(fields: [itemId], references: [id])
+}
+
+model PurchaseInvoice {
+  id            String                @id @default(cuid())
+  tenantId      String
+  vendorId      String
+  fiscalYearId  String
+  invoiceNo     String
+  dateAd        DateTime
+  dateBs        String?
+  subtotal      Decimal               @db.Decimal(18, 2)
+  vatAmount     Decimal               @db.Decimal(18, 2)
+  total         Decimal               @db.Decimal(18, 2)
+  status        InvoiceStatus         @default(POSTED)
+  tenant        Tenant                @relation(fields: [tenantId], references: [id])
+  vendor        Vendor                @relation(fields: [vendorId], references: [id])
+  fiscalYear    FiscalYear            @relation(fields: [fiscalYearId], references: [id])
+  items         PurchaseInvoiceItem[]
+
+  @@unique([tenantId, invoiceNo])
+}
+
+model PurchaseInvoiceItem {
+  id                String          @id @default(cuid())
+  tenantId          String
+  purchaseInvoiceId String
+  itemId            String
+  quantity          Decimal         @db.Decimal(18, 3)
+  rate              Decimal         @db.Decimal(18, 2)
+  vatRate           Decimal         @db.Decimal(5, 2)
+  amount            Decimal         @db.Decimal(18, 2)
+  invoice           PurchaseInvoice @relation(fields: [purchaseInvoiceId], references: [id])
+  item              Item            @relation(fields: [itemId], references: [id])
+}
+
+model Payment {
+  id        String   @id @default(cuid())
+  tenantId  String
+  voucherNo String
+  dateAd    DateTime
+  dateBs    String?
+  amount    Decimal  @db.Decimal(18, 2)
+  narration String?
+}
+
+model Receipt {
+  id        String   @id @default(cuid())
+  tenantId  String
+  voucherNo String
+  dateAd    DateTime
+  dateBs    String?
+  amount    Decimal  @db.Decimal(18, 2)
+  narration String?
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  tenantId  String?
+  userId    String?
+  action    String
+  entity    String
+  entityId  String?
+  metadata  Json?
+  ipAddress String?
+  createdAt DateTime @default(now())
+  tenant    Tenant?  @relation(fields: [tenantId], references: [id])
+  user      User?    @relation(fields: [userId], references: [id])
+}

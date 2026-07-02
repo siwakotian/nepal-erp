@@ -1,0 +1,37 @@
+import { Body, Controller, Get, Post, Query, UseGuards } from '@nestjs/common';
+import { AuthGuard } from '@nestjs/passport';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { RequireModule } from '../../common/decorators/module-key.decorator';
+import { Permissions } from '../../common/decorators/permissions.decorator';
+import { LicenseGuard } from '../../common/guards/license.guard';
+import { ModuleEnabledGuard } from '../../common/guards/module-enabled.guard';
+import { PermissionsGuard } from '../../common/guards/permissions.guard';
+import { RequestUser } from '../../common/types/request-user';
+import { CreateItemDto } from './dto/create-item.dto';
+import { CreateWarehouseDto } from './dto/create-warehouse.dto';
+import { InventoryService } from './inventory.service';
+
+@RequireModule('inventory')
+@UseGuards(AuthGuard('jwt'), LicenseGuard, ModuleEnabledGuard, PermissionsGuard)
+@Controller('inventory')
+export class InventoryController {
+  constructor(private readonly inventory: InventoryService) {}
+
+  @Post('items')
+  @Permissions('inventory.items.create')
+  createItem(@Body() dto: CreateItemDto, @CurrentUser() user: RequestUser) {
+    return this.inventory.createItem(dto, user.sub);
+  }
+
+  @Post('warehouses')
+  @Permissions('inventory.warehouses.create')
+  createWarehouse(@Body() dto: CreateWarehouseDto, @CurrentUser() user: RequestUser) {
+    return this.inventory.createWarehouse(dto, user.sub);
+  }
+
+  @Get('stock-ledger')
+  @Permissions('inventory.reports.read')
+  stockLedger(@Query('tenantId') tenantId: string, @Query('itemId') itemId: string) {
+    return this.inventory.stockLedger(tenantId, itemId);
+  }
+}

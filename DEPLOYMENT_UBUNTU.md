@@ -1,0 +1,260 @@
+# Ubuntu Server Deployment Guide
+
+This guide deploys the ERP on Ubuntu 22.04 or 24.04 using Docker Engine and the Docker Compose plugin. The Docker install commands follow Docker's official Ubuntu and Compose plugin documentation:
+
+- Docker Engine for Ubuntu: https://docs.docker.com/engine/install/ubuntu/
+- Docker Compose plugin: https://docs.docker.com/compose/install/linux/
+
+## 1. Server Requirements
+
+Recommended minimum for a small pilot:
+
+- 2 vCPU
+- 4 GB RAM
+- 40 GB SSD
+- Ubuntu 22.04 LTS or 24.04 LTS
+- Domain name pointing to the server
+
+Open only public web ports:
+
+```bash
+sudo ufw allow OpenSSH
+sudo ufw allow 80/tcp
+sudo ufw allow 443/tcp
+sudo ufw enable
+```
+
+## 2. Install Docker
+
+```bash
+sudo apt-get update
+sudo apt-get install -y ca-certificates curl
+sudo install -m 0755 -d /etc/apt/keyrings
+sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+sudo chmod a+r /etc/apt/keyrings/docker.asc
+
+echo \
+  "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu \
+  $(. /etc/os-release && echo "${UBUNTU_CODENAME:-$VERSION_CODENAME}") stable" | \
+  sudo tee /etc/apt/sources.list.d/docker.list > /dev/null
+
+sudo apt-get update
+sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+sudo systemctl enable --now docker
+```
+
+Optional non-root Docker access:
+
+```bash
+sudo usermod -aG docker $USER
+newgrp docker
+```
+
+Verify:
+
+```bash
+docker --version
+docker compose version
+```
+
+## 3. Prepare App Directory
+
+```bash
+sudo mkdir -p /opt/nepal-erp
+sudo chown -R $USER:$USER /opt/nepal-erp
+cd /opt/nepal-erp
+```
+
+Copy or clone this repository into `/opt/nepal-erp`.
+
+```bash
+git clone <your-repo-url> .
+```
+
+## 4. Configure Environment
+
+```bash
+cp .env.example .env
+nano .env
+```
+
+Set strong production values:
+
+```env
+DATABASE_URL="postgresql://erp:CHANGE_DB_PASSWORD@postgres:5432/nepal_erp?schema=public"
+REDIS_URL="redis://redis:6379"
+JWT_ACCESS_SECRET="use-a-long-random-secret"
+JWT_REFRESH_SECRET="use-a-different-long-random-secret"
+JWT_ACCESS_TTL="15m"
+JWT_REFRESH_TTL="30d"
+SUPERADMIN_EMAIL="admin@yourdomain.com"
+SUPERADMIN_PASSWORD="change-this-before-first-login"
+NEXT_PUBLIC_API_URL="https://api.yourdomain.com"
+```
+
+Also update `docker-compose.yml` so the PostgreSQL password matches `DATABASE_URL`.
+
+For production, do not expose PostgreSQL or Redis publicly. Remove these port mappings unless you specifically need private administrative access:
+
+```yaml
+postgres:
+  ports:
+    - "5432:5432"
+redis:
+  ports:
+    - "6379:6379"
+```
+
+## 5. Build and Start
+
+```bash
+docker compose build
+docker compose up -d postgres redis
+docker compose run --rm api pnpm prisma:generate
+```
+
+For the current scaffold, if Prisma migration files have not been generated yet, initialize the database with:
+
+```bash
+docker compose run --rm api pnpm prisma:push
+```
+
+Once real migration files are committed, use production migrations instead:
+
+```bash
+docker compose run --rm api pnpm prisma:deploy
+```
+
+Seed initial data:
+
+```bash
+docker compose run --rm api pnpm prisma:seed
+docker compose up -d
+```
+
+Check status:
+
+```bash
+docker compose ps
+docker compose logs -f api
+```
+
+Default ports before Nginx:
+
+- Web admin: `http://SERVER_IP:3000`
+- API: `http://SERVER_IP:3001/api`
+
+## 6. Nginx Reverse Proxy
+
+Install Nginx and Certbot:
+
+```bash
+sudo apt-get install -y nginx certbot python3-certbot-nginx
+```
+
+Create `/etc/nginx/sites-available/nepal-erp`:
+
+```nginx
+server {
+    listen 80;
+    server_name erp.yourdomain.com;
+
+    client_max_body_size 20m;
+
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+
+server {
+    listen 80;
+    server_name api.yourdomain.com;
+
+    client_max_body_size 20m;
+
+    location / {
+        proxy_pass http://127.0.0.1:3001;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+```
+
+Enable it:
+
+```bash
+sudo ln -s /etc/nginx/sites-available/nepal-erp /etc/nginx/sites-enabled/nepal-erp
+sudo nginx -t
+sudo systemctl reload nginx
+```
+
+Issue SSL:
+
+```bash
+sudo certbot --nginx -d erp.yourdomain.com -d api.yourdomain.com
+```
+
+## 7. Update Deployment
+
+```bash
+cd /opt/nepal-erp
+git pull
+docker compose build
+docker compose run --rm api pnpm prisma:deploy
+docker compose up -d
+docker compose logs -f api
+```
+
+If migrations are not committed yet, use `pnpm prisma:push` instead of `pnpm prisma:deploy`.
+
+## 8. Backup and Restore
+
+Create backup directory:
+
+```bash
+sudo mkdir -p /opt/backups/nepal-erp
+sudo chown -R $USER:$USER /opt/backups/nepal-erp
+```
+
+Backup PostgreSQL:
+
+```bash
+docker compose exec -T postgres pg_dump -U erp -d nepal_erp > /opt/backups/nepal-erp/nepal_erp_$(date +%F_%H-%M).sql
+```
+
+Restore PostgreSQL:
+
+```bash
+docker compose exec -T postgres psql -U erp -d nepal_erp < /opt/backups/nepal-erp/YOUR_BACKUP.sql
+```
+
+Schedule daily backup:
+
+```bash
+crontab -e
+```
+
+Add:
+
+```cron
+0 2 * * * cd /opt/nepal-erp && docker compose exec -T postgres pg_dump -U erp -d nepal_erp > /opt/backups/nepal-erp/nepal_erp_$(date +\%F_\%H-\%M).sql
+```
+
+## 9. Production Checklist
+
+- Use long random JWT secrets.
+- Change the default superadmin password.
+- Keep PostgreSQL and Redis private.
+- Enable HTTPS before real users log in.
+- Run database backup restore tests.
+- Commit Prisma migrations before production releases.
+- Monitor `docker compose logs`.
+- Keep Ubuntu packages and Docker updated.

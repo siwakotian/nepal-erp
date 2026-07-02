@@ -1,0 +1,214 @@
+import { BadRequestException, Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { AuditLogService } from '../audit/audit-log.service';
+import { PrismaService } from '../../database/prisma.service';
+import { CreateJournalEntryDto } from './dto/create-journal-entry.dto';
+import { CreatePurchaseInvoiceDto } from './dto/create-purchase-invoice.dto';
+import { CreateSalesInvoiceDto } from './dto/create-sales-invoice.dto';
+
+@Injectable()
+export class AccountingService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditLogService,
+  ) {}
+
+  async createJournal(dto: CreateJournalEntryDto, actorId?: string) {
+    const debit = dto.lines.reduce((sum, line) => sum + Number(line.debit), 0);
+    const credit = dto.lines.reduce((sum, line) => sum + Number(line.credit), 0);
+    if (debit !== credit) throw new BadRequestException('Journal entry must balance');
+
+    const entry = await this.prisma.journalEntry.create({
+      data: {
+        tenantId: dto.tenantId,
+        fiscalYearId: dto.fiscalYearId,
+        voucherNo: dto.voucherNo,
+        dateAd: new Date(dto.dateAd),
+        dateBs: dto.dateBs,
+        narration: dto.narration,
+        lines: {
+          create: dto.lines.map((line) => ({
+            tenantId: dto.tenantId,
+            debitAccountId: line.debitAccountId,
+            creditAccountId: line.creditAccountId,
+            debit: new Prisma.Decimal(line.debit),
+            credit: new Prisma.Decimal(line.credit),
+            memo: line.memo,
+          })),
+        },
+      },
+      include: { lines: true },
+    });
+
+    await this.audit.record({
+      tenantId: dto.tenantId,
+      userId: actorId,
+      action: 'journal.created',
+      entity: 'JournalEntry',
+      entityId: entry.id,
+    });
+    return entry;
+  }
+
+  async createSalesInvoice(dto: CreateSalesInvoiceDto, actorId?: string) {
+    const subtotal = dto.items.reduce((sum, item) => sum + item.quantity * item.rate, 0);
+    const vatAmount = dto.items.reduce((sum, item) => sum + (item.quantity * item.rate * item.vatRate) / 100, 0);
+    const total = subtotal + vatAmount;
+
+    const invoice = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.salesInvoice.create({
+        data: {
+          tenantId: dto.tenantId,
+          customerId: dto.customerId,
+          fiscalYearId: dto.fiscalYearId,
+          invoiceNo: dto.invoiceNo,
+          dateAd: new Date(dto.dateAd),
+          dateBs: dto.dateBs,
+          subtotal,
+          vatAmount,
+          total,
+          items: {
+            create: dto.items.map((item) => ({
+              tenantId: dto.tenantId,
+              itemId: item.itemId,
+              quantity: item.quantity,
+              rate: item.rate,
+              vatRate: item.vatRate,
+              amount: item.quantity * item.rate,
+            })),
+          },
+        },
+        include: { items: true },
+      });
+
+      await tx.journalEntry.create({
+        data: {
+          tenantId: dto.tenantId,
+          fiscalYearId: dto.fiscalYearId,
+          voucherNo: `SI-${dto.invoiceNo}`,
+          dateAd: new Date(dto.dateAd),
+          dateBs: dto.dateBs,
+          source: 'SALES_INVOICE',
+          narration: `Sales invoice ${dto.invoiceNo}`,
+          lines: {
+            create: [
+              {
+                tenantId: dto.tenantId,
+                debitAccountId: dto.receivableAccountId,
+                debit: total,
+                credit: 0,
+              },
+              {
+                tenantId: dto.tenantId,
+                creditAccountId: dto.salesAccountId,
+                debit: 0,
+                credit: subtotal,
+              },
+              {
+                tenantId: dto.tenantId,
+                creditAccountId: dto.vatPayableAccountId,
+                debit: 0,
+                credit: vatAmount,
+              },
+            ],
+          },
+        },
+      });
+      return created;
+    });
+
+    await this.audit.record({
+      tenantId: dto.tenantId,
+      userId: actorId,
+      action: 'sales_invoice.posted',
+      entity: 'SalesInvoice',
+      entityId: invoice.id,
+    });
+    return invoice;
+  }
+
+  async createPurchaseInvoice(dto: CreatePurchaseInvoiceDto, actorId?: string) {
+    const subtotal = dto.items.reduce((sum, item) => sum + item.quantity * item.rate, 0);
+    const vatAmount = dto.items.reduce((sum, item) => sum + (item.quantity * item.rate * item.vatRate) / 100, 0);
+    const total = subtotal + vatAmount;
+
+    const invoice = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.purchaseInvoice.create({
+        data: {
+          tenantId: dto.tenantId,
+          vendorId: dto.vendorId,
+          fiscalYearId: dto.fiscalYearId,
+          invoiceNo: dto.invoiceNo,
+          dateAd: new Date(dto.dateAd),
+          dateBs: dto.dateBs,
+          subtotal,
+          vatAmount,
+          total,
+          items: {
+            create: dto.items.map((item) => ({
+              tenantId: dto.tenantId,
+              itemId: item.itemId,
+              quantity: item.quantity,
+              rate: item.rate,
+              vatRate: item.vatRate,
+              amount: item.quantity * item.rate,
+            })),
+          },
+        },
+        include: { items: true },
+      });
+
+      await tx.journalEntry.create({
+        data: {
+          tenantId: dto.tenantId,
+          fiscalYearId: dto.fiscalYearId,
+          voucherNo: `PI-${dto.invoiceNo}`,
+          dateAd: new Date(dto.dateAd),
+          dateBs: dto.dateBs,
+          source: 'PURCHASE_INVOICE',
+          narration: `Purchase invoice ${dto.invoiceNo}`,
+          lines: {
+            create: [
+              {
+                tenantId: dto.tenantId,
+                debitAccountId: dto.purchaseAccountId,
+                debit: subtotal,
+                credit: 0,
+              },
+              {
+                tenantId: dto.tenantId,
+                debitAccountId: dto.vatReceivableAccountId,
+                debit: vatAmount,
+                credit: 0,
+              },
+              {
+                tenantId: dto.tenantId,
+                creditAccountId: dto.payableAccountId,
+                debit: 0,
+                credit: total,
+              },
+            ],
+          },
+        },
+      });
+      return created;
+    });
+
+    await this.audit.record({
+      tenantId: dto.tenantId,
+      userId: actorId,
+      action: 'purchase_invoice.posted',
+      entity: 'PurchaseInvoice',
+      entityId: invoice.id,
+    });
+    return invoice;
+  }
+
+  trialBalance(tenantId: string, fiscalYearId: string) {
+    return this.prisma.journalEntryLine.groupBy({
+      by: ['debitAccountId', 'creditAccountId'],
+      where: { tenantId, journalEntry: { fiscalYearId } },
+      _sum: { debit: true, credit: true },
+    });
+  }
+}
