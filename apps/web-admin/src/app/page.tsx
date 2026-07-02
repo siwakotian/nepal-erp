@@ -78,6 +78,11 @@ export default function Home() {
     adminName: '',
     adminPassword: '',
   });
+  const [branchForm, setBranchForm] = useState({
+    name: '',
+    code: '',
+    address: '',
+  });
   const [userForm, setUserForm] = useState({
     email: '',
     fullName: '',
@@ -612,6 +617,34 @@ export default function Home() {
       setNotice('Company created');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to create company');
+    } finally {
+      setActionBusy('');
+    }
+  }
+
+  async function createBranch(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!session || !selectedTenant) return;
+
+    setActionBusy('branch-create');
+    setError('');
+    setNotice('');
+    try {
+      await apiRequest('/api/tenants/branches', session.token, {
+        method: 'POST',
+        body: JSON.stringify({
+          tenantId: selectedTenant.id,
+          name: branchForm.name,
+          code: branchForm.code,
+          address: branchForm.address || undefined,
+        }),
+      });
+      setBranchForm({ name: '', code: '', address: '' });
+      await loadDashboard(session.token);
+      await loadReports(session.token, selectedTenant.id, selectedTenant.defaultFiscalYearId);
+      setNotice('Branch created');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to create branch');
     } finally {
       setActionBusy('');
     }
@@ -1156,6 +1189,64 @@ export default function Home() {
                     >
                       {tenant.status === 'ACTIVE' ? 'Deactivate' : 'Activate'}
                     </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+
+          <form className="form-grid form-grid-branch" onSubmit={createBranch}>
+            <label>
+              Branch code
+              <input
+                required
+                value={branchForm.code}
+                onChange={(event) => setBranchForm({ ...branchForm, code: event.target.value })}
+              />
+            </label>
+            <label>
+              Branch name
+              <input
+                required
+                value={branchForm.name}
+                onChange={(event) => setBranchForm({ ...branchForm, name: event.target.value })}
+              />
+            </label>
+            <label>
+              Address
+              <input
+                value={branchForm.address}
+                onChange={(event) => setBranchForm({ ...branchForm, address: event.target.value })}
+              />
+            </label>
+            <div className="form-actions">
+              <button
+                className="primary-button"
+                disabled={!selectedTenant || actionBusy === 'branch-create'}
+                type="submit"
+              >
+                {actionBusy === 'branch-create' ? 'Creating...' : 'Create Branch'}
+              </button>
+            </div>
+          </form>
+
+          <table className="table subtable">
+            <thead>
+              <tr>
+                <th>Branch</th>
+                <th>Code</th>
+                <th>Address</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(selectedTenant?.branches ?? []).map((branch) => (
+                <tr key={branch.id}>
+                  <td>{branch.name}</td>
+                  <td>{branch.code}</td>
+                  <td>{branch.address ?? '-'}</td>
+                  <td>
+                    <span className={branch.active ? 'badge badge-ok' : 'badge'}>{branch.active ? 'ACTIVE' : 'INACTIVE'}</span>
                   </td>
                 </tr>
               ))}

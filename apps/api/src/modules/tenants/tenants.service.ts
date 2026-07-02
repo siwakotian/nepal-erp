@@ -1,8 +1,9 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { AccountType } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 import { AuditLogService } from '../audit/audit-log.service';
 import { PrismaService } from '../../database/prisma.service';
+import { CreateBranchDto } from './dto/create-branch.dto';
 import { CreateTenantDto } from './dto/create-tenant.dto';
 
 const starterAccounts: Array<[string, string, AccountType]> = [
@@ -174,6 +175,38 @@ export class TenantsService {
         });
         return tenant;
       });
+  }
+
+  async createBranch(dto: CreateBranchDto, actorId?: string) {
+    const [currentBranches, activeLicense] = await Promise.all([
+      this.prisma.branch.count({ where: { tenantId: dto.tenantId, active: true } }),
+      this.prisma.tenantLicense.findFirst({
+        where: { tenantId: dto.tenantId, status: 'ACTIVE' },
+        include: { plan: true },
+        orderBy: { expiresAt: 'desc' },
+      }),
+    ]);
+    if (activeLicense && currentBranches >= activeLicense.plan.branchLimit) {
+      throw new BadRequestException(`Branch limit reached for ${activeLicense.plan.name}`);
+    }
+
+    const branch = await this.prisma.branch.create({
+      data: {
+        tenantId: dto.tenantId,
+        name: dto.name,
+        code: dto.code,
+        address: dto.address,
+      },
+    });
+    await this.audit.record({
+      tenantId: dto.tenantId,
+      userId: actorId,
+      action: 'branch.created',
+      entity: 'Branch',
+      entityId: branch.id,
+      metadata: { code: branch.code, name: branch.name },
+    });
+    return branch;
   }
 
   private async ensureTenantStarterData(tenantId: string) {

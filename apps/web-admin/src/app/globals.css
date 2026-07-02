@@ -278,6 +278,11 @@ button:disabled {
     auto;
 }
 
+.form-grid-branch {
+  grid-template-columns: minmax(140px, 1fr) minmax(220px, 1.5fr) minmax(260px, 1.8fr) auto;
+  margin-top: 12px;
+}
+
 .form-grid-role {
   grid-template-columns: minmax(180px, 1fr) minmax(220px, 1.3fr) minmax(360px, 2fr) auto;
   margin-top: 12px;

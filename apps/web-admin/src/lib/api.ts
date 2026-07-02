@@ -48,7 +48,7 @@ export interface Tenant {
   status: string;
   defaultCalendar: string;
   defaultFiscalYearId?: string | null;
-  branches: Array<{ id: string; name: string; code: string; active: boolean }>;
+  branches: Array<{ id: string; name: string; code: string; address?: string | null; active: boolean }>;
   tenantModules: TenantModule[];
   licenses: TenantLicense[];
 }
