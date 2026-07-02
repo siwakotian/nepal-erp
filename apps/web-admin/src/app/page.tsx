@@ -3,7 +3,7 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { Building2, CalendarDays, LogOut, PackageCheck, ReceiptText, RefreshCw, ShieldCheck } from 'lucide-react';
 import { useKeyboardShortcuts } from '../hooks/use-keyboard-shortcuts';
-import { apiBaseUrl, apiRequest, LicensePlan, LoginResponse, ModuleCatalogItem, Tenant } from '../lib/api';
+import { apiBaseUrl, apiRequest, ChartAccount, LicensePlan, LoginResponse, ModuleCatalogItem, Tenant } from '../lib/api';
 import { formatDualDate } from '../lib/calendar';
 
 interface Session {
@@ -26,6 +26,7 @@ export default function Home() {
   const [email, setEmail] = useState('superadmin@local.erp');
   const [password, setPassword] = useState('ChangeMe123!');
   const [data, setData] = useState<DashboardData>({ tenants: [], modules: [], plans: [] });
+  const [accounts, setAccounts] = useState<ChartAccount[]>([]);
   const [selectedTenantId, setSelectedTenantId] = useState('');
   const today = new Date().toISOString().slice(0, 10);
   const nextYear = new Date(new Date().setFullYear(new Date().getFullYear() + 1)).toISOString().slice(0, 10);
@@ -42,6 +43,11 @@ export default function Home() {
     planId: '',
     startsAt: today,
     expiresAt: nextYear,
+  });
+  const [accountForm, setAccountForm] = useState({
+    code: '',
+    name: '',
+    type: 'ASSET',
   });
   const [loading, setLoading] = useState(false);
   const [actionBusy, setActionBusy] = useState('');
@@ -101,6 +107,26 @@ export default function Home() {
     if (session) void loadDashboard(session.token);
   }, [loadDashboard, session]);
 
+  const loadAccounts = useCallback(async (token: string, tenantId: string) => {
+    if (!tenantId) {
+      setAccounts([]);
+      return;
+    }
+    try {
+      const nextAccounts = await apiRequest<ChartAccount[]>(
+        `/api/accounting/chart-of-accounts?tenantId=${encodeURIComponent(tenantId)}`,
+        token,
+      );
+      setAccounts(nextAccounts);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to load chart of accounts');
+    }
+  }, []);
+
+  useEffect(() => {
+    if (session && selectedTenant?.id) void loadAccounts(session.token, selectedTenant.id);
+  }, [loadAccounts, selectedTenant?.id, session]);
+
   async function login(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setLoading(true);
@@ -128,6 +154,7 @@ export default function Home() {
     window.localStorage.removeItem(sessionKey);
     setSession(null);
     setData({ tenants: [], modules: [], plans: [] });
+    setAccounts([]);
     setSelectedTenantId('');
   }
 
@@ -232,6 +259,33 @@ export default function Home() {
       setNotice('License assigned');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to assign license');
+    } finally {
+      setActionBusy('');
+    }
+  }
+
+  async function createAccount(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!session || !selectedTenant) return;
+
+    setActionBusy('account-create');
+    setError('');
+    setNotice('');
+    try {
+      await apiRequest('/api/accounting/chart-of-accounts', session.token, {
+        method: 'POST',
+        body: JSON.stringify({
+          tenantId: selectedTenant.id,
+          code: accountForm.code,
+          name: accountForm.name,
+          type: accountForm.type,
+        }),
+      });
+      setAccountForm({ code: '', name: '', type: 'ASSET' });
+      await loadAccounts(session.token, selectedTenant.id);
+      setNotice('Account created');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to create account');
     } finally {
       setActionBusy('');
     }
@@ -603,6 +657,81 @@ export default function Home() {
               </article>
             ))}
           </section>
+        </section>
+
+        <section className="section-block">
+          <div className="section-heading">
+            <div>
+              <h2>Accounting Setup</h2>
+              <p className="muted">Create and review chart-of-account ledgers for the selected company.</p>
+            </div>
+          </div>
+
+          <form className="form-grid form-grid-account" onSubmit={createAccount}>
+            <label>
+              Code
+              <input
+                required
+                value={accountForm.code}
+                onChange={(event) => setAccountForm({ ...accountForm, code: event.target.value })}
+              />
+            </label>
+            <label>
+              Account name
+              <input
+                required
+                value={accountForm.name}
+                onChange={(event) => setAccountForm({ ...accountForm, name: event.target.value })}
+              />
+            </label>
+            <label>
+              Type
+              <select
+                value={accountForm.type}
+                onChange={(event) => setAccountForm({ ...accountForm, type: event.target.value })}
+              >
+                <option value="ASSET">Asset</option>
+                <option value="LIABILITY">Liability</option>
+                <option value="EQUITY">Equity</option>
+                <option value="INCOME">Income</option>
+                <option value="EXPENSE">Expense</option>
+              </select>
+            </label>
+            <div className="form-actions">
+              <button
+                className="primary-button"
+                disabled={!selectedTenant || actionBusy === 'account-create'}
+                type="submit"
+              >
+                {actionBusy === 'account-create' ? 'Creating...' : 'Create Account'}
+              </button>
+            </div>
+          </form>
+
+          <table className="table subtable">
+            <thead>
+              <tr>
+                <th>Code</th>
+                <th>Account</th>
+                <th>Type</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {accounts.map((account) => (
+                <tr key={account.id}>
+                  <td>{account.code}</td>
+                  <td>{account.name}</td>
+                  <td>{account.type}</td>
+                  <td>
+                    <span className={account.active ? 'badge badge-ok' : 'badge'}>
+                      {account.active ? 'ACTIVE' : 'INACTIVE'}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </section>
 
         {loading ? <p className="muted page-note">Loading latest platform data...</p> : null}

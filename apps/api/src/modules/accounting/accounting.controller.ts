@@ -8,6 +8,7 @@ import { ModuleEnabledGuard } from '../../common/guards/module-enabled.guard';
 import { PermissionsGuard } from '../../common/guards/permissions.guard';
 import { RequestUser } from '../../common/types/request-user';
 import { AccountingService } from './accounting.service';
+import { CreateAccountDto } from './dto/create-account.dto';
 import { CreateJournalEntryDto } from './dto/create-journal-entry.dto';
 import { CreatePurchaseInvoiceDto } from './dto/create-purchase-invoice.dto';
 import { CreateSalesInvoiceDto } from './dto/create-sales-invoice.dto';
@@ -17,6 +18,18 @@ import { CreateSalesInvoiceDto } from './dto/create-sales-invoice.dto';
 @Controller('accounting')
 export class AccountingController {
   constructor(private readonly accounting: AccountingService) {}
+
+  @Get('chart-of-accounts')
+  @Permissions('accounting.reports.read')
+  chartOfAccounts(@Query('tenantId') tenantId: string) {
+    return this.accounting.chartOfAccounts(tenantId);
+  }
+
+  @Post('chart-of-accounts')
+  @Permissions('accounting.accounts.create')
+  createAccount(@Body() dto: CreateAccountDto, @CurrentUser() user: RequestUser) {
+    return this.accounting.createAccount(dto, user.sub);
+  }
 
   @Post('journals')
   @Permissions('accounting.journals.create')

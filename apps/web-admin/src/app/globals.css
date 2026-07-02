@@ -261,6 +261,10 @@ button:disabled {
   grid-template-columns: minmax(220px, 2fr) minmax(150px, 1fr) minmax(150px, 1fr) auto;
 }
 
+.form-grid-account {
+  grid-template-columns: minmax(120px, 1fr) minmax(260px, 2fr) minmax(160px, 1fr) auto;
+}
+
 .form-grid label {
   display: grid;
   gap: 6px;

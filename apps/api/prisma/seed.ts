@@ -11,6 +11,7 @@ const permissions = [
   'modules.manage',
   'licensing.read',
   'licensing.manage',
+  'accounting.accounts.create',
   'accounting.journals.create',
   'accounting.sales.create',
   'accounting.purchases.create',
@@ -99,14 +100,28 @@ async function main() {
     },
   });
 
-  await prisma.tenantLicense.create({
-    data: {
-      tenantId: tenant.id,
-      planId: plan.id,
-      startsAt: new Date('2024-07-16'),
-      expiresAt: new Date('2027-07-15'),
-    },
+  const existingDemoLicense = await prisma.tenantLicense.findFirst({
+    where: { tenantId: tenant.id, planId: plan.id },
   });
+  if (existingDemoLicense) {
+    await prisma.tenantLicense.update({
+      where: { id: existingDemoLicense.id },
+      data: {
+        startsAt: new Date('2024-07-16'),
+        expiresAt: new Date('2027-07-15'),
+        status: 'ACTIVE',
+      },
+    });
+  } else {
+    await prisma.tenantLicense.create({
+      data: {
+        tenantId: tenant.id,
+        planId: plan.id,
+        startsAt: new Date('2024-07-16'),
+        expiresAt: new Date('2027-07-15'),
+      },
+    });
+  }
 
   const fiscalYear = await prisma.fiscalYear.upsert({
     where: { tenantId_label: { tenantId: tenant.id, label: '2081/82' } },

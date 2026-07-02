@@ -60,6 +60,16 @@ export interface ModuleCatalogItem {
   defaultEnabled: boolean;
 }
 
+export interface ChartAccount {
+  id: string;
+  tenantId: string;
+  code: string;
+  name: string;
+  type: 'ASSET' | 'LIABILITY' | 'EQUITY' | 'INCOME' | 'EXPENSE';
+  active: boolean;
+  parentId?: string | null;
+}
+
 export function apiBaseUrl() {
   const configured = process.env.NEXT_PUBLIC_API_URL;
   if (configured) return configured.replace(/\/$/, '');

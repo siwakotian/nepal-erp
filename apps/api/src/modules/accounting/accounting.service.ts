@@ -2,6 +2,7 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { AuditLogService } from '../audit/audit-log.service';
 import { PrismaService } from '../../database/prisma.service';
+import { CreateAccountDto } from './dto/create-account.dto';
 import { CreateJournalEntryDto } from './dto/create-journal-entry.dto';
 import { CreatePurchaseInvoiceDto } from './dto/create-purchase-invoice.dto';
 import { CreateSalesInvoiceDto } from './dto/create-sales-invoice.dto';
@@ -12,6 +13,36 @@ export class AccountingService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditLogService,
   ) {}
+
+  chartOfAccounts(tenantId: string) {
+    return this.prisma.chartOfAccount.findMany({
+      where: { tenantId },
+      orderBy: [{ code: 'asc' }],
+    });
+  }
+
+  async createAccount(dto: CreateAccountDto, actorId?: string) {
+    const account = await this.prisma.chartOfAccount.create({
+      data: {
+        tenantId: dto.tenantId,
+        code: dto.code,
+        name: dto.name,
+        type: dto.type,
+        parentId: dto.parentId,
+      },
+    });
+
+    await this.audit.record({
+      tenantId: dto.tenantId,
+      userId: actorId,
+      action: 'chart_account.created',
+      entity: 'ChartOfAccount',
+      entityId: account.id,
+      metadata: { code: account.code, type: account.type },
+    });
+
+    return account;
+  }
 
   async createJournal(dto: CreateJournalEntryDto, actorId?: string) {
     const debit = dto.lines.reduce((sum, line) => sum + Number(line.debit), 0);
