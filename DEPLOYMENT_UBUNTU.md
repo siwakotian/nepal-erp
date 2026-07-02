@@ -258,6 +258,7 @@ The Developer Panel includes live controls for:
 - creating a new company with first admin user
 - selecting a company/tenant
 - activating or deactivating a company
+- assigning or renewing a license plan
 - enabling or disabling modules and industry add-ons
 - viewing branch, user, POS terminal, VAT/PAN, and calendar status
 

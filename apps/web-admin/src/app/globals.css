@@ -257,6 +257,10 @@ button:disabled {
   padding: 16px;
 }
 
+.form-grid-license {
+  grid-template-columns: minmax(220px, 2fr) minmax(150px, 1fr) minmax(150px, 1fr) auto;
+}
+
 .form-grid label {
   display: grid;
   gap: 6px;
@@ -278,6 +282,10 @@ button:disabled {
 .form-actions {
   display: flex;
   align-items: end;
+}
+
+.subtable {
+  margin-top: 12px;
 }
 
 .badge {

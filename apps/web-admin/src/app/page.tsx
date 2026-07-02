@@ -3,7 +3,7 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { Building2, CalendarDays, LogOut, PackageCheck, ReceiptText, RefreshCw, ShieldCheck } from 'lucide-react';
 import { useKeyboardShortcuts } from '../hooks/use-keyboard-shortcuts';
-import { apiBaseUrl, apiRequest, LoginResponse, ModuleCatalogItem, Tenant } from '../lib/api';
+import { apiBaseUrl, apiRequest, LicensePlan, LoginResponse, ModuleCatalogItem, Tenant } from '../lib/api';
 import { formatDualDate } from '../lib/calendar';
 
 interface Session {
@@ -15,6 +15,7 @@ interface Session {
 interface DashboardData {
   tenants: Tenant[];
   modules: ModuleCatalogItem[];
+  plans: LicensePlan[];
 }
 
 const sessionKey = 'nepal-erp-session';
@@ -24,8 +25,10 @@ export default function Home() {
   const [session, setSession] = useState<Session | null>(null);
   const [email, setEmail] = useState('superadmin@local.erp');
   const [password, setPassword] = useState('ChangeMe123!');
-  const [data, setData] = useState<DashboardData>({ tenants: [], modules: [] });
+  const [data, setData] = useState<DashboardData>({ tenants: [], modules: [], plans: [] });
   const [selectedTenantId, setSelectedTenantId] = useState('');
+  const today = new Date().toISOString().slice(0, 10);
+  const nextYear = new Date(new Date().setFullYear(new Date().getFullYear() + 1)).toISOString().slice(0, 10);
   const [tenantForm, setTenantForm] = useState({
     name: '',
     legalName: '',
@@ -34,6 +37,11 @@ export default function Home() {
     adminEmail: '',
     adminName: '',
     adminPassword: '',
+  });
+  const [licenseForm, setLicenseForm] = useState({
+    planId: '',
+    startsAt: today,
+    expiresAt: nextYear,
   });
   const [loading, setLoading] = useState(false);
   const [actionBusy, setActionBusy] = useState('');
@@ -74,12 +82,14 @@ export default function Home() {
     setLoading(true);
     setError('');
     try {
-      const [tenants, modules] = await Promise.all([
+      const [tenants, modules, plans] = await Promise.all([
         apiRequest<Tenant[]>('/api/tenants', token),
         apiRequest<ModuleCatalogItem[]>('/api/developer/modules', token),
+        apiRequest<LicensePlan[]>('/api/developer/licensing/plans', token),
       ]);
-      setData({ tenants, modules });
+      setData({ tenants, modules, plans });
       setSelectedTenantId((current) => current || tenants[0]?.id || '');
+      setLicenseForm((current) => ({ ...current, planId: current.planId || plans[0]?.id || '' }));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load dashboard');
     } finally {
@@ -117,7 +127,7 @@ export default function Home() {
   function logout() {
     window.localStorage.removeItem(sessionKey);
     setSession(null);
-    setData({ tenants: [], modules: [] });
+    setData({ tenants: [], modules: [], plans: [] });
     setSelectedTenantId('');
   }
 
@@ -196,6 +206,32 @@ export default function Home() {
       setNotice('Company created');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to create company');
+    } finally {
+      setActionBusy('');
+    }
+  }
+
+  async function assignLicense(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!session || !selectedTenant) return;
+
+    setActionBusy('license-assign');
+    setError('');
+    setNotice('');
+    try {
+      await apiRequest('/api/developer/licensing/assign', session.token, {
+        method: 'POST',
+        body: JSON.stringify({
+          tenantId: selectedTenant.id,
+          planId: licenseForm.planId,
+          startsAt: licenseForm.startsAt,
+          expiresAt: licenseForm.expiresAt,
+        }),
+      });
+      await loadDashboard(session.token);
+      setNotice('License assigned');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to assign license');
     } finally {
       setActionBusy('');
     }
@@ -461,6 +497,81 @@ export default function Home() {
                 <td>{activeLicense?.plan?.userLimit ?? '-'}</td>
                 <td className="status">Enforced by API</td>
                 <td>Developer Panel</td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+
+        <section className="section-block">
+          <div className="section-heading">
+            <div>
+              <h2>License Control</h2>
+              <p className="muted">Assign or renew the license for the selected company.</p>
+            </div>
+          </div>
+
+          <form className="form-grid form-grid-license" onSubmit={assignLicense}>
+            <label>
+              Plan
+              <select
+                required
+                value={licenseForm.planId}
+                onChange={(event) => setLicenseForm({ ...licenseForm, planId: event.target.value })}
+              >
+                {data.plans.map((plan) => (
+                  <option key={plan.id} value={plan.id}>
+                    {plan.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Starts
+              <input
+                required
+                type="date"
+                value={licenseForm.startsAt}
+                onChange={(event) => setLicenseForm({ ...licenseForm, startsAt: event.target.value })}
+              />
+            </label>
+            <label>
+              Expires
+              <input
+                required
+                type="date"
+                value={licenseForm.expiresAt}
+                onChange={(event) => setLicenseForm({ ...licenseForm, expiresAt: event.target.value })}
+              />
+            </label>
+            <div className="form-actions">
+              <button
+                className="primary-button"
+                disabled={!selectedTenant || !licenseForm.planId || actionBusy === 'license-assign'}
+                type="submit"
+              >
+                {actionBusy === 'license-assign' ? 'Saving...' : 'Assign License'}
+              </button>
+            </div>
+          </form>
+
+          <table className="table subtable">
+            <thead>
+              <tr>
+                <th>Current Plan</th>
+                <th>Status</th>
+                <th>Expires</th>
+                <th>Limits</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>{activeLicense?.plan?.name ?? 'Not assigned'}</td>
+                <td>{activeLicense?.status ?? '-'}</td>
+                <td>{activeLicense?.expiresAt ? activeLicense.expiresAt.slice(0, 10) : '-'}</td>
+                <td>
+                  Users {activeLicense?.plan?.userLimit ?? '-'} / Branches {activeLicense?.plan?.branchLimit ?? '-'} /
+                  POS {activeLicense?.plan?.posTerminalLimit ?? '-'}
+                </td>
               </tr>
             </tbody>
           </table>
