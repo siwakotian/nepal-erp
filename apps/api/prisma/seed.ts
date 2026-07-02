@@ -14,6 +14,7 @@ const permissions = [
   'users.read',
   'users.create',
   'roles.read',
+  'roles.create',
   'accounting.accounts.create',
   'accounting.parties.create',
   'accounting.journals.create',

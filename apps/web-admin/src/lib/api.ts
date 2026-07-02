@@ -191,6 +191,12 @@ export interface Role {
   permissions?: Array<{ permission: { key: string } }>;
 }
 
+export interface Permission {
+  id: string;
+  key: string;
+  description?: string | null;
+}
+
 export interface TenantUser {
   id: string;
   tenantId?: string | null;

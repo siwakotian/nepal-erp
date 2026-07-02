@@ -13,6 +13,7 @@ import {
   LoginResponse,
   ModuleCatalogItem,
   Party,
+  Permission,
   PurchaseInvoice,
   Role,
   SalesInvoice,
@@ -61,6 +62,7 @@ export default function Home() {
   const [trialBalance, setTrialBalance] = useState<TrialBalanceRow[]>([]);
   const [tenantUsers, setTenantUsers] = useState<TenantUser[]>([]);
   const [roles, setRoles] = useState<Role[]>([]);
+  const [permissions, setPermissions] = useState<Permission[]>([]);
   const [items, setItems] = useState<InventoryItem[]>([]);
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [stockMovements, setStockMovements] = useState<StockMovement[]>([]);
@@ -81,6 +83,11 @@ export default function Home() {
     fullName: '',
     password: '',
     roleId: '',
+  });
+  const [roleForm, setRoleForm] = useState({
+    name: '',
+    description: '',
+    permissionKeys: ['accounting.reports.read'],
   });
   const [licenseForm, setLicenseForm] = useState({
     planId: '',
@@ -313,6 +320,7 @@ export default function Home() {
         setStockMovements([]);
         setTenantUsers([]);
         setRoles([]);
+        setPermissions([]);
         setSelectedTenantId('');
         setError('Session expired. Please sign in again.');
         return;
@@ -386,15 +394,18 @@ export default function Home() {
     if (!tenantId) {
       setTenantUsers([]);
       setRoles([]);
+      setPermissions([]);
       return;
     }
     try {
-      const [nextUsers, nextRoles] = await Promise.all([
+      const [nextUsers, nextRoles, nextPermissions] = await Promise.all([
         apiRequest<TenantUser[]>(`/api/users?tenantId=${encodeURIComponent(tenantId)}`, token),
         apiRequest<Role[]>(`/api/roles?tenantId=${encodeURIComponent(tenantId)}`, token),
+        apiRequest<Permission[]>('/api/roles/permissions', token),
       ]);
       setTenantUsers(nextUsers);
       setRoles(nextRoles);
+      setPermissions(nextPermissions);
       setUserForm((current) => ({ ...current, roleId: current.roleId || nextRoles[0]?.id || '' }));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load users and roles');
@@ -518,6 +529,7 @@ export default function Home() {
     setStockMovements([]);
     setTenantUsers([]);
     setRoles([]);
+    setPermissions([]);
     setSelectedTenantId('');
   }
 
@@ -625,6 +637,43 @@ export default function Home() {
       setNotice('User created');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to create user');
+    } finally {
+      setActionBusy('');
+    }
+  }
+
+  function toggleRolePermission(key: string) {
+    setRoleForm((current) => ({
+      ...current,
+      permissionKeys: current.permissionKeys.includes(key)
+        ? current.permissionKeys.filter((entry) => entry !== key)
+        : [...current.permissionKeys, key],
+    }));
+  }
+
+  async function createRole(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!session || !selectedTenant) return;
+
+    setActionBusy('role-create');
+    setError('');
+    setNotice('');
+    try {
+      await apiRequest('/api/roles', session.token, {
+        method: 'POST',
+        body: JSON.stringify({
+          tenantId: selectedTenant.id,
+          name: roleForm.name,
+          description: roleForm.description || undefined,
+          permissionKeys: roleForm.permissionKeys,
+        }),
+      });
+      setRoleForm({ name: '', description: '', permissionKeys: ['accounting.reports.read'] });
+      await loadAccessControl(session.token, selectedTenant.id);
+      await loadReports(session.token, selectedTenant.id, selectedTenant.defaultFiscalYearId);
+      setNotice('Role created');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to create role');
     } finally {
       setActionBusy('');
     }
@@ -1130,6 +1179,45 @@ export default function Home() {
             </div>
           </form>
 
+          <form className="form-grid form-grid-role" onSubmit={createRole}>
+            <label>
+              Role name
+              <input
+                required
+                value={roleForm.name}
+                onChange={(event) => setRoleForm({ ...roleForm, name: event.target.value })}
+              />
+            </label>
+            <label>
+              Description
+              <input
+                value={roleForm.description}
+                onChange={(event) => setRoleForm({ ...roleForm, description: event.target.value })}
+              />
+            </label>
+            <div className="permission-picker">
+              {permissions.map((permission) => (
+                <label key={permission.id}>
+                  <input
+                    checked={roleForm.permissionKeys.includes(permission.key)}
+                    onChange={() => toggleRolePermission(permission.key)}
+                    type="checkbox"
+                  />
+                  {permission.key}
+                </label>
+              ))}
+            </div>
+            <div className="form-actions">
+              <button
+                className="primary-button"
+                disabled={!selectedTenant || !roleForm.permissionKeys.length || actionBusy === 'role-create'}
+                type="submit"
+              >
+                {actionBusy === 'role-create' ? 'Creating...' : 'Create Role'}
+              </button>
+            </div>
+          </form>
+
           <table className="table subtable">
             <thead>
               <tr>
@@ -1148,6 +1236,25 @@ export default function Home() {
                   <td>
                     <span className={user.active ? 'badge badge-ok' : 'badge'}>{user.active ? 'ACTIVE' : 'INACTIVE'}</span>
                   </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+
+          <table className="table subtable">
+            <thead>
+              <tr>
+                <th>Role</th>
+                <th>Permissions</th>
+                <th>System</th>
+              </tr>
+            </thead>
+            <tbody>
+              {roles.map((role) => (
+                <tr key={role.id}>
+                  <td>{role.name}</td>
+                  <td>{role.permissions?.length ?? 0}</td>
+                  <td>{role.system ? 'YES' : 'NO'}</td>
                 </tr>
               ))}
             </tbody>

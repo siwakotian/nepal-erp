@@ -278,6 +278,35 @@ button:disabled {
     auto;
 }
 
+.form-grid-role {
+  grid-template-columns: minmax(180px, 1fr) minmax(220px, 1.3fr) minmax(360px, 2fr) auto;
+  margin-top: 12px;
+}
+
+.permission-picker {
+  max-height: 132px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  padding: 10px;
+}
+
+.permission-picker label {
+  display: flex;
+  align-items: center;
+  grid-template-columns: none;
+  gap: 8px;
+  min-height: 26px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.permission-picker input {
+  min-height: auto;
+  width: auto;
+}
+
 .form-grid-party {
   grid-template-columns:
     minmax(120px, 0.8fr)
