@@ -84,6 +84,10 @@ export default function Home() {
     password: '',
     roleId: '',
   });
+  const [userPasswordForm, setUserPasswordForm] = useState({
+    userId: '',
+    password: '',
+  });
   const [roleForm, setRoleForm] = useState({
     name: '',
     description: '',
@@ -637,6 +641,46 @@ export default function Home() {
       setNotice('User created');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to create user');
+    } finally {
+      setActionBusy('');
+    }
+  }
+
+  async function changeUserStatus(userId: string, active: boolean) {
+    if (!session || !selectedTenant) return;
+    setActionBusy(`user-status-${userId}`);
+    setError('');
+    setNotice('');
+    try {
+      await apiRequest(`/api/users/${userId}/${active ? 'activate' : 'deactivate'}`, session.token, {
+        method: 'PATCH',
+      });
+      await loadAccessControl(session.token, selectedTenant.id);
+      await loadReports(session.token, selectedTenant.id, selectedTenant.defaultFiscalYearId);
+      setNotice(active ? 'User activated' : 'User deactivated');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to update user');
+    } finally {
+      setActionBusy('');
+    }
+  }
+
+  async function resetUserPassword(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!session || !selectedTenant || !userPasswordForm.userId) return;
+    setActionBusy('user-password');
+    setError('');
+    setNotice('');
+    try {
+      await apiRequest(`/api/users/${userPasswordForm.userId}/password`, session.token, {
+        method: 'PATCH',
+        body: JSON.stringify({ password: userPasswordForm.password }),
+      });
+      setUserPasswordForm({ userId: '', password: '' });
+      await loadReports(session.token, selectedTenant.id, selectedTenant.defaultFiscalYearId);
+      setNotice('Password reset');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to reset password');
     } finally {
       setActionBusy('');
     }
@@ -1218,6 +1262,43 @@ export default function Home() {
             </div>
           </form>
 
+          <form className="form-grid form-grid-password" onSubmit={resetUserPassword}>
+            <label>
+              User
+              <select
+                required
+                value={userPasswordForm.userId}
+                onChange={(event) => setUserPasswordForm({ ...userPasswordForm, userId: event.target.value })}
+              >
+                <option value="">Select user</option>
+                {tenantUsers.map((user) => (
+                  <option key={user.id} value={user.id}>
+                    {user.fullName} - {user.email}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              New password
+              <input
+                required
+                minLength={8}
+                type="password"
+                value={userPasswordForm.password}
+                onChange={(event) => setUserPasswordForm({ ...userPasswordForm, password: event.target.value })}
+              />
+            </label>
+            <div className="form-actions">
+              <button
+                className="primary-button"
+                disabled={!userPasswordForm.userId || actionBusy === 'user-password'}
+                type="submit"
+              >
+                {actionBusy === 'user-password' ? 'Resetting...' : 'Reset Password'}
+              </button>
+            </div>
+          </form>
+
           <table className="table subtable">
             <thead>
               <tr>
@@ -1225,6 +1306,7 @@ export default function Home() {
                 <th>Email</th>
                 <th>Roles</th>
                 <th>Status</th>
+                <th>Action</th>
               </tr>
             </thead>
             <tbody>
@@ -1235,6 +1317,15 @@ export default function Home() {
                   <td>{user.userRoles.map((entry) => entry.role.name).join(', ') || '-'}</td>
                   <td>
                     <span className={user.active ? 'badge badge-ok' : 'badge'}>{user.active ? 'ACTIVE' : 'INACTIVE'}</span>
+                  </td>
+                  <td>
+                    <button
+                      className="small-button"
+                      disabled={actionBusy === `user-status-${user.id}`}
+                      onClick={() => changeUserStatus(user.id, !user.active)}
+                    >
+                      {user.active ? 'Deactivate' : 'Activate'}
+                    </button>
                   </td>
                 </tr>
               ))}

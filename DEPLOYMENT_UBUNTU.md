@@ -277,6 +277,7 @@ The Developer Panel includes live controls for:
 - reviewing recent audit activity for tenant operations
 - creating tenant users and assigning roles
 - creating custom roles with selected permissions
+- activating/deactivating users and resetting passwords
 - creating and reviewing inventory items and warehouses
 - posting stock adjustments and reviewing stock ledger balances
 - provisioning new companies with starter fiscal year, ledgers, parties, warehouse, and demo item

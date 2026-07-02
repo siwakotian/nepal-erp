@@ -3,6 +3,7 @@ import * as bcrypt from 'bcryptjs';
 import { AuditLogService } from '../audit/audit-log.service';
 import { PrismaService } from '../../database/prisma.service';
 import { CreateUserDto } from './dto/create-user.dto';
+import { ResetUserPasswordDto } from './dto/reset-user-password.dto';
 
 @Injectable()
 export class UsersService {
@@ -78,5 +79,40 @@ export class UsersService {
         userRoles: { include: { role: true } },
       },
     });
+  }
+
+  async setStatus(id: string, active: boolean, actorId?: string) {
+    const user = await this.prisma.user.update({
+      where: { id },
+      data: { active },
+      select: { id: true, tenantId: true, email: true, fullName: true, active: true },
+    });
+    await this.audit.record({
+      tenantId: user.tenantId,
+      userId: actorId,
+      action: active ? 'user.activated' : 'user.deactivated',
+      entity: 'User',
+      entityId: user.id,
+      metadata: { email: user.email },
+    });
+    return user;
+  }
+
+  async resetPassword(id: string, dto: ResetUserPasswordDto, actorId?: string) {
+    const passwordHash = await bcrypt.hash(dto.password, 10);
+    const user = await this.prisma.user.update({
+      where: { id },
+      data: { passwordHash, refreshHash: null },
+      select: { id: true, tenantId: true, email: true, fullName: true, active: true },
+    });
+    await this.audit.record({
+      tenantId: user.tenantId,
+      userId: actorId,
+      action: 'user.password_reset',
+      entity: 'User',
+      entityId: user.id,
+      metadata: { email: user.email },
+    });
+    return user;
   }
 }

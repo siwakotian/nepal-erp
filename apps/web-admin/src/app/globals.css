@@ -283,6 +283,11 @@ button:disabled {
   margin-top: 12px;
 }
 
+.form-grid-password {
+  grid-template-columns: minmax(260px, 1.8fr) minmax(180px, 1fr) auto;
+  margin-top: 12px;
+}
+
 .permission-picker {
   max-height: 132px;
   overflow: auto;

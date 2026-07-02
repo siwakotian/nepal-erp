@@ -1,10 +1,11 @@
-import { Body, Controller, Get, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Permissions } from '../../common/decorators/permissions.decorator';
 import { PermissionsGuard } from '../../common/guards/permissions.guard';
 import { RequestUser } from '../../common/types/request-user';
 import { CreateUserDto } from './dto/create-user.dto';
+import { ResetUserPasswordDto } from './dto/reset-user-password.dto';
 import { UsersService } from './users.service';
 
 @UseGuards(AuthGuard('jwt'), PermissionsGuard)
@@ -22,5 +23,23 @@ export class UsersController {
   @Permissions('users.create')
   create(@Body() dto: CreateUserDto, @CurrentUser() user: RequestUser) {
     return this.users.create(dto, user.sub);
+  }
+
+  @Patch(':id/activate')
+  @Permissions('users.create')
+  activate(@Param('id') id: string, @CurrentUser() user: RequestUser) {
+    return this.users.setStatus(id, true, user.sub);
+  }
+
+  @Patch(':id/deactivate')
+  @Permissions('users.create')
+  deactivate(@Param('id') id: string, @CurrentUser() user: RequestUser) {
+    return this.users.setStatus(id, false, user.sub);
+  }
+
+  @Patch(':id/password')
+  @Permissions('users.create')
+  resetPassword(@Param('id') id: string, @Body() dto: ResetUserPasswordDto, @CurrentUser() user: RequestUser) {
+    return this.users.resetPassword(id, dto, user.sub);
   }
 }
