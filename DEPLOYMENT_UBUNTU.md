@@ -253,6 +253,13 @@ docker compose build api web-admin
 docker compose up -d api web-admin
 ```
 
+The Developer Panel includes live controls for:
+
+- selecting a company/tenant
+- activating or deactivating a company
+- enabling or disabling modules and industry add-ons
+- viewing branch, user, POS terminal, VAT/PAN, and calendar status
+
 ## 7. Nginx Reverse Proxy
 
 Install Nginx and Certbot:
