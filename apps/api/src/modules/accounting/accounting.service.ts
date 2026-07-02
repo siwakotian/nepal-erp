@@ -7,6 +7,7 @@ import { CreateJournalEntryDto } from './dto/create-journal-entry.dto';
 import { CreateCustomerDto, CreateVendorDto } from './dto/create-party.dto';
 import { CreatePurchaseInvoiceDto } from './dto/create-purchase-invoice.dto';
 import { CreateSalesInvoiceDto } from './dto/create-sales-invoice.dto';
+import { CreatePaymentDto, CreateReceiptDto } from './dto/create-settlement.dto';
 
 @Injectable()
 export class AccountingService {
@@ -274,6 +275,126 @@ export class AccountingService {
       entityId: invoice.id,
     });
     return invoice;
+  }
+
+  async createReceipt(dto: CreateReceiptDto, actorId?: string) {
+    const receipt = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.receipt.create({
+        data: {
+          tenantId: dto.tenantId,
+          voucherNo: dto.voucherNo,
+          dateAd: new Date(dto.dateAd),
+          dateBs: dto.dateBs,
+          amount: dto.amount,
+          narration: dto.narration,
+        },
+      });
+      await tx.journalEntry.create({
+        data: {
+          tenantId: dto.tenantId,
+          fiscalYearId: dto.fiscalYearId,
+          voucherNo: `RV-${dto.voucherNo}`,
+          dateAd: new Date(dto.dateAd),
+          dateBs: dto.dateBs,
+          source: 'RECEIPT',
+          narration: dto.narration || `Receipt ${dto.voucherNo}`,
+          lines: {
+            create: [
+              {
+                tenantId: dto.tenantId,
+                debitAccountId: dto.cashAccountId,
+                debit: dto.amount,
+                credit: 0,
+              },
+              {
+                tenantId: dto.tenantId,
+                creditAccountId: dto.receivableAccountId,
+                debit: 0,
+                credit: dto.amount,
+              },
+            ],
+          },
+        },
+      });
+      return created;
+    });
+
+    await this.audit.record({
+      tenantId: dto.tenantId,
+      userId: actorId,
+      action: 'receipt.posted',
+      entity: 'Receipt',
+      entityId: receipt.id,
+    });
+    return receipt;
+  }
+
+  async createPayment(dto: CreatePaymentDto, actorId?: string) {
+    const payment = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.payment.create({
+        data: {
+          tenantId: dto.tenantId,
+          voucherNo: dto.voucherNo,
+          dateAd: new Date(dto.dateAd),
+          dateBs: dto.dateBs,
+          amount: dto.amount,
+          narration: dto.narration,
+        },
+      });
+      await tx.journalEntry.create({
+        data: {
+          tenantId: dto.tenantId,
+          fiscalYearId: dto.fiscalYearId,
+          voucherNo: `PV-${dto.voucherNo}`,
+          dateAd: new Date(dto.dateAd),
+          dateBs: dto.dateBs,
+          source: 'PAYMENT',
+          narration: dto.narration || `Payment ${dto.voucherNo}`,
+          lines: {
+            create: [
+              {
+                tenantId: dto.tenantId,
+                debitAccountId: dto.payableAccountId,
+                debit: dto.amount,
+                credit: 0,
+              },
+              {
+                tenantId: dto.tenantId,
+                creditAccountId: dto.cashAccountId,
+                debit: 0,
+                credit: dto.amount,
+              },
+            ],
+          },
+        },
+      });
+      return created;
+    });
+
+    await this.audit.record({
+      tenantId: dto.tenantId,
+      userId: actorId,
+      action: 'payment.posted',
+      entity: 'Payment',
+      entityId: payment.id,
+    });
+    return payment;
+  }
+
+  receipts(tenantId: string) {
+    return this.prisma.receipt.findMany({
+      where: { tenantId },
+      orderBy: [{ dateAd: 'desc' }, { voucherNo: 'desc' }],
+      take: 50,
+    });
+  }
+
+  payments(tenantId: string) {
+    return this.prisma.payment.findMany({
+      where: { tenantId },
+      orderBy: [{ dateAd: 'desc' }, { voucherNo: 'desc' }],
+      take: 50,
+    });
   }
 
   salesInvoices(tenantId: string) {

@@ -13,6 +13,7 @@ import { CreateJournalEntryDto } from './dto/create-journal-entry.dto';
 import { CreateCustomerDto, CreateVendorDto } from './dto/create-party.dto';
 import { CreatePurchaseInvoiceDto } from './dto/create-purchase-invoice.dto';
 import { CreateSalesInvoiceDto } from './dto/create-sales-invoice.dto';
+import { CreatePaymentDto, CreateReceiptDto } from './dto/create-settlement.dto';
 
 @RequireModule('accounting')
 @UseGuards(AuthGuard('jwt'), LicenseGuard, ModuleEnabledGuard, PermissionsGuard)
@@ -84,6 +85,30 @@ export class AccountingController {
   @Permissions('accounting.reports.read')
   purchaseInvoices(@Query('tenantId') tenantId: string) {
     return this.accounting.purchaseInvoices(tenantId);
+  }
+
+  @Post('receipts')
+  @Permissions('accounting.receipts.create')
+  createReceipt(@Body() dto: CreateReceiptDto, @CurrentUser() user: RequestUser) {
+    return this.accounting.createReceipt(dto, user.sub);
+  }
+
+  @Get('receipts')
+  @Permissions('accounting.reports.read')
+  receipts(@Query('tenantId') tenantId: string) {
+    return this.accounting.receipts(tenantId);
+  }
+
+  @Post('payments')
+  @Permissions('accounting.payments.create')
+  createPayment(@Body() dto: CreatePaymentDto, @CurrentUser() user: RequestUser) {
+    return this.accounting.createPayment(dto, user.sub);
+  }
+
+  @Get('payments')
+  @Permissions('accounting.reports.read')
+  payments(@Query('tenantId') tenantId: string) {
+    return this.accounting.payments(tenantId);
   }
 
   @Get('trial-balance')

@@ -146,6 +146,15 @@ export interface TrialBalanceRow {
   balance: number;
 }
 
+export interface SettlementVoucher {
+  id: string;
+  voucherNo: string;
+  dateAd: string;
+  dateBs?: string | null;
+  amount: string;
+  narration?: string | null;
+}
+
 export function apiBaseUrl() {
   const configured = process.env.NEXT_PUBLIC_API_URL;
   if (configured) return configured.replace(/\/$/, '');

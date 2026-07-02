@@ -16,6 +16,8 @@ const permissions = [
   'accounting.journals.create',
   'accounting.sales.create',
   'accounting.purchases.create',
+  'accounting.receipts.create',
+  'accounting.payments.create',
   'accounting.reports.read',
   'inventory.items.create',
   'inventory.warehouses.create',

@@ -271,6 +271,7 @@ The Developer Panel includes live controls for:
 - creating and reviewing chart-of-account ledgers
 - creating and reviewing VAT/PAN customer and vendor records
 - posting one-line sales and purchase invoices into accounting journals
+- posting customer receipts and vendor payments into accounting journals
 - reviewing posted sales/purchase invoices and trial balance reports
 - creating and reviewing inventory items and warehouses
 - provisioning new companies with starter fiscal year, ledgers, parties, warehouse, and demo item

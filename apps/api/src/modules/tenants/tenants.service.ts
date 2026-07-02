@@ -234,5 +234,19 @@ export class TenantsService {
         vatRate: 13,
       },
     });
+
+    const adminRole = await this.prisma.role.findUnique({
+      where: { tenantId_name: { tenantId, name: 'Admin' } },
+    });
+    if (adminRole) {
+      const permissions = await this.prisma.permission.findMany();
+      for (const permission of permissions) {
+        await this.prisma.rolePermission.upsert({
+          where: { roleId_permissionId: { roleId: adminRole.id, permissionId: permission.id } },
+          update: {},
+          create: { roleId: adminRole.id, permissionId: permission.id },
+        });
+      }
+    }
   }
 }

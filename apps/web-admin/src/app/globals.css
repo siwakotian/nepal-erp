@@ -284,6 +284,10 @@ button:disabled {
   grid-template-columns: repeat(4, minmax(150px, 1fr));
 }
 
+.form-grid-settlement {
+  grid-template-columns: repeat(4, minmax(150px, 1fr));
+}
+
 .form-grid-item {
   grid-template-columns:
     minmax(120px, 1fr)

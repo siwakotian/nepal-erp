@@ -14,6 +14,7 @@ import {
   Party,
   PurchaseInvoice,
   SalesInvoice,
+  SettlementVoucher,
   Tenant,
   TrialBalanceRow,
   Warehouse,
@@ -47,6 +48,8 @@ export default function Home() {
   const [vendors, setVendors] = useState<Party[]>([]);
   const [salesInvoices, setSalesInvoices] = useState<SalesInvoice[]>([]);
   const [purchaseInvoices, setPurchaseInvoices] = useState<PurchaseInvoice[]>([]);
+  const [receipts, setReceipts] = useState<SettlementVoucher[]>([]);
+  const [payments, setPayments] = useState<SettlementVoucher[]>([]);
   const [trialBalance, setTrialBalance] = useState<TrialBalanceRow[]>([]);
   const [items, setItems] = useState<InventoryItem[]>([]);
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
@@ -109,6 +112,17 @@ export default function Home() {
     purchaseAccountId: '',
     vatReceivableAccountId: '',
   });
+  const [settlementForm, setSettlementForm] = useState({
+    kind: 'receipt',
+    voucherNo: '',
+    dateAd: today,
+    dateBs: '',
+    amount: '',
+    cashAccountId: '',
+    receivableAccountId: '',
+    payableAccountId: '',
+    narration: '',
+  });
   const [loading, setLoading] = useState(false);
   const [actionBusy, setActionBusy] = useState('');
   const [error, setError] = useState('');
@@ -145,6 +159,12 @@ export default function Home() {
     invoiceForm.vatPayableAccountId || liabilityAccounts.find((account) => account.name.toLowerCase().includes('vat'))?.id || '';
   const salesAccountId = invoiceForm.salesAccountId || incomeAccounts[0]?.id || '';
   const purchaseAccountId = invoiceForm.purchaseAccountId || expenseAccounts[0]?.id || '';
+  const cashAccountId =
+    settlementForm.cashAccountId ||
+    assetAccounts.find((account) => account.name.toLowerCase().includes('cash') || account.name.toLowerCase().includes('bank'))?.id ||
+    '';
+  const settlementReceivableAccountId = settlementForm.receivableAccountId || receivableAccountId;
+  const settlementPayableAccountId = settlementForm.payableAccountId || payableAccountId;
   const invoiceMissingReason = !selectedTenant?.defaultFiscalYearId
     ? 'Default fiscal year missing'
     : !invoiceForm.invoiceNo
@@ -170,6 +190,19 @@ export default function Home() {
                       : invoiceForm.kind === 'purchase' && !vatReceivableAccountId
                         ? 'Select VAT receivable account'
                         : '';
+  const settlementMissingReason = !selectedTenant?.defaultFiscalYearId
+    ? 'Default fiscal year missing'
+    : !settlementForm.voucherNo
+      ? 'Enter voucher number'
+      : !settlementForm.amount
+        ? 'Enter amount'
+        : !cashAccountId
+          ? 'Select cash or bank account'
+          : settlementForm.kind === 'receipt' && !settlementReceivableAccountId
+            ? 'Select receivable account'
+            : settlementForm.kind === 'payment' && !settlementPayableAccountId
+              ? 'Select payable account'
+              : '';
   const trialDebitTotal = trialBalance.reduce((sum, row) => sum + row.debit, 0);
   const trialCreditTotal = trialBalance.reduce((sum, row) => sum + row.credit, 0);
   const formatAmount = (value: string | number) =>
@@ -217,6 +250,8 @@ export default function Home() {
         setAccounts([]);
         setSalesInvoices([]);
         setPurchaseInvoices([]);
+        setReceipts([]);
+        setPayments([]);
         setTrialBalance([]);
         setSelectedTenantId('');
         setError('Session expired. Please sign in again.');
@@ -288,6 +323,8 @@ export default function Home() {
     if (!tenantId) {
       setSalesInvoices([]);
       setPurchaseInvoices([]);
+      setReceipts([]);
+      setPayments([]);
       setTrialBalance([]);
       return;
     }
@@ -304,8 +341,14 @@ export default function Home() {
             )
           : Promise.resolve([]),
       ]);
+      const [nextReceipts, nextPayments] = await Promise.all([
+        apiRequest<SettlementVoucher[]>(`/api/accounting/receipts?tenantId=${encodeURIComponent(tenantId)}`, token),
+        apiRequest<SettlementVoucher[]>(`/api/accounting/payments?tenantId=${encodeURIComponent(tenantId)}`, token),
+      ]);
       setSalesInvoices(nextSalesInvoices);
       setPurchaseInvoices(nextPurchaseInvoices);
+      setReceipts(nextReceipts);
+      setPayments(nextPayments);
       setTrialBalance(nextTrialBalance);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load reports');
@@ -362,6 +405,8 @@ export default function Home() {
     setVendors([]);
     setSalesInvoices([]);
     setPurchaseInvoices([]);
+    setReceipts([]);
+    setPayments([]);
     setTrialBalance([]);
     setItems([]);
     setWarehouses([]);
@@ -641,6 +686,58 @@ export default function Home() {
       setNotice(invoiceForm.kind === 'sales' ? 'Sales invoice posted' : 'Purchase invoice posted');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to post invoice');
+    } finally {
+      setActionBusy('');
+    }
+  }
+
+  async function createSettlement(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!session || !selectedTenant) return;
+    if (settlementMissingReason) {
+      setError(settlementMissingReason);
+      return;
+    }
+
+    setActionBusy('settlement-create');
+    setError('');
+    setNotice('');
+    try {
+      const endpoint = settlementForm.kind === 'receipt' ? '/api/accounting/receipts' : '/api/accounting/payments';
+      await apiRequest(endpoint, session.token, {
+        method: 'POST',
+        body: JSON.stringify(
+          settlementForm.kind === 'receipt'
+            ? {
+                tenantId: selectedTenant.id,
+                fiscalYearId: selectedTenant.defaultFiscalYearId,
+                voucherNo: settlementForm.voucherNo,
+                dateAd: settlementForm.dateAd,
+                dateBs: settlementForm.dateBs || undefined,
+                amount: Number(settlementForm.amount),
+                cashAccountId,
+                receivableAccountId: settlementReceivableAccountId,
+                narration: settlementForm.narration || undefined,
+              }
+            : {
+                tenantId: selectedTenant.id,
+                fiscalYearId: selectedTenant.defaultFiscalYearId,
+                voucherNo: settlementForm.voucherNo,
+                dateAd: settlementForm.dateAd,
+                dateBs: settlementForm.dateBs || undefined,
+                amount: Number(settlementForm.amount),
+                cashAccountId,
+                payableAccountId: settlementPayableAccountId,
+                narration: settlementForm.narration || undefined,
+              },
+        ),
+      });
+
+      setSettlementForm((current) => ({ ...current, voucherNo: '', amount: '', narration: '' }));
+      await loadReports(session.token, selectedTenant.id, selectedTenant.defaultFiscalYearId);
+      setNotice(settlementForm.kind === 'receipt' ? 'Receipt posted' : 'Payment posted');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to post settlement');
     } finally {
       setActionBusy('');
     }
@@ -1402,6 +1499,105 @@ export default function Home() {
         <section className="section-block">
           <div className="section-heading">
             <div>
+              <h2>Receipt & Payment</h2>
+              <p className="muted">Post customer receipts and vendor payments into accounting journals.</p>
+            </div>
+          </div>
+
+          <form className="form-grid form-grid-settlement" noValidate onSubmit={createSettlement}>
+            <label>
+              Type
+              <select
+                value={settlementForm.kind}
+                onChange={(event) => setSettlementForm({ ...settlementForm, kind: event.target.value })}
+              >
+                <option value="receipt">Receipt</option>
+                <option value="payment">Payment</option>
+              </select>
+            </label>
+            <label>
+              Voucher No.
+              <input
+                value={settlementForm.voucherNo}
+                onChange={(event) => setSettlementForm({ ...settlementForm, voucherNo: event.target.value })}
+              />
+            </label>
+            <label>
+              Date A.D.
+              <input
+                type="date"
+                value={settlementForm.dateAd}
+                onChange={(event) => setSettlementForm({ ...settlementForm, dateAd: event.target.value })}
+              />
+            </label>
+            <label>
+              Amount
+              <input
+                min="0.01"
+                step="0.01"
+                type="number"
+                value={settlementForm.amount}
+                onChange={(event) => setSettlementForm({ ...settlementForm, amount: event.target.value })}
+              />
+            </label>
+            <label>
+              Cash/Bank A/C
+              <select
+                value={cashAccountId}
+                onChange={(event) => setSettlementForm({ ...settlementForm, cashAccountId: event.target.value })}
+              >
+                <option value="">Select</option>
+                {assetAccounts.map((account) => (
+                  <option key={account.id} value={account.id}>
+                    {account.code} - {account.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              {settlementForm.kind === 'receipt' ? 'Receivable A/C' : 'Payable A/C'}
+              <select
+                value={settlementForm.kind === 'receipt' ? settlementReceivableAccountId : settlementPayableAccountId}
+                onChange={(event) =>
+                  setSettlementForm(
+                    settlementForm.kind === 'receipt'
+                      ? { ...settlementForm, receivableAccountId: event.target.value }
+                      : { ...settlementForm, payableAccountId: event.target.value },
+                  )
+                }
+              >
+                <option value="">Select</option>
+                {(settlementForm.kind === 'receipt' ? assetAccounts : liabilityAccounts).map((account) => (
+                  <option key={account.id} value={account.id}>
+                    {account.code} - {account.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Narration
+              <input
+                value={settlementForm.narration}
+                onChange={(event) => setSettlementForm({ ...settlementForm, narration: event.target.value })}
+              />
+            </label>
+            <div className="form-actions">
+              <button
+                className="primary-button"
+                disabled={actionBusy === 'settlement-create'}
+                title={settlementMissingReason || 'Post voucher'}
+                type="submit"
+              >
+                {actionBusy === 'settlement-create' ? 'Posting...' : 'Post Voucher'}
+              </button>
+            </div>
+          </form>
+          {settlementMissingReason ? <p className="muted form-help">{settlementMissingReason}</p> : null}
+        </section>
+
+        <section className="section-block">
+          <div className="section-heading">
+            <div>
               <h2>Accounting Reports</h2>
               <p className="muted">Review posted invoices and current trial balance for the selected fiscal year.</p>
             </div>
@@ -1468,6 +1664,48 @@ export default function Home() {
                   <td>
                     <span className="badge badge-ok">{invoice.status}</span>
                   </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+
+          <table className="table subtable">
+            <thead>
+              <tr>
+                <th>Receipt</th>
+                <th>Date</th>
+                <th>Amount</th>
+                <th>Narration</th>
+              </tr>
+            </thead>
+            <tbody>
+              {receipts.slice(0, 8).map((voucher) => (
+                <tr key={voucher.id}>
+                  <td>{voucher.voucherNo}</td>
+                  <td>{voucher.dateAd.slice(0, 10)}</td>
+                  <td>{formatAmount(voucher.amount)}</td>
+                  <td>{voucher.narration ?? '-'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+
+          <table className="table subtable">
+            <thead>
+              <tr>
+                <th>Payment</th>
+                <th>Date</th>
+                <th>Amount</th>
+                <th>Narration</th>
+              </tr>
+            </thead>
+            <tbody>
+              {payments.slice(0, 8).map((voucher) => (
+                <tr key={voucher.id}>
+                  <td>{voucher.voucherNo}</td>
+                  <td>{voucher.dateAd.slice(0, 10)}</td>
+                  <td>{formatAmount(voucher.amount)}</td>
+                  <td>{voucher.narration ?? '-'}</td>
                 </tr>
               ))}
             </tbody>
