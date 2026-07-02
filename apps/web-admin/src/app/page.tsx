@@ -86,6 +86,23 @@ export default function Home() {
     code: '',
     name: '',
   });
+  const [invoiceForm, setInvoiceForm] = useState({
+    kind: 'sales',
+    invoiceNo: '',
+    dateAd: today,
+    dateBs: '',
+    partyId: '',
+    itemId: '',
+    quantity: '1',
+    rate: '',
+    vatRate: '13',
+    receivableAccountId: '',
+    salesAccountId: '',
+    vatPayableAccountId: '',
+    payableAccountId: '',
+    purchaseAccountId: '',
+    vatReceivableAccountId: '',
+  });
   const [loading, setLoading] = useState(false);
   const [actionBusy, setActionBusy] = useState('');
   const [error, setError] = useState('');
@@ -100,6 +117,28 @@ export default function Home() {
 
   const selectedTenant = data.tenants.find((tenant) => tenant.id === selectedTenantId) ?? data.tenants[0];
   const activeLicense = selectedTenant?.licenses?.[0];
+  const assetAccounts = accounts.filter((account) => account.type === 'ASSET' && account.active);
+  const liabilityAccounts = accounts.filter((account) => account.type === 'LIABILITY' && account.active);
+  const incomeAccounts = accounts.filter((account) => account.type === 'INCOME' && account.active);
+  const expenseAccounts = accounts.filter((account) => account.type === 'EXPENSE' && account.active);
+  const selectedInvoiceParty = invoiceForm.kind === 'sales' ? customers[0]?.id : vendors[0]?.id;
+  const invoicePartyId = invoiceForm.partyId || selectedInvoiceParty || '';
+  const invoiceItemId = invoiceForm.itemId || items[0]?.id || '';
+  const selectedInvoiceItem = items.find((item) => item.id === invoiceItemId);
+  const invoiceRate =
+    invoiceForm.rate ||
+    (invoiceForm.kind === 'sales' ? selectedInvoiceItem?.saleRate ?? '' : selectedInvoiceItem?.purchaseRate ?? '');
+  const invoiceVatRate = invoiceForm.vatRate || selectedInvoiceItem?.vatRate || '13';
+  const receivableAccountId =
+    invoiceForm.receivableAccountId || assetAccounts.find((account) => account.name.toLowerCase().includes('receivable'))?.id || '';
+  const vatReceivableAccountId =
+    invoiceForm.vatReceivableAccountId || assetAccounts.find((account) => account.name.toLowerCase().includes('vat'))?.id || '';
+  const payableAccountId =
+    invoiceForm.payableAccountId || liabilityAccounts.find((account) => account.name.toLowerCase().includes('payable'))?.id || '';
+  const vatPayableAccountId =
+    invoiceForm.vatPayableAccountId || liabilityAccounts.find((account) => account.name.toLowerCase().includes('vat'))?.id || '';
+  const salesAccountId = invoiceForm.salesAccountId || incomeAccounts[0]?.id || '';
+  const purchaseAccountId = invoiceForm.purchaseAccountId || expenseAccounts[0]?.id || '';
 
   const moduleCards = useMemo(() => {
     if (!selectedTenant) {
@@ -467,6 +506,61 @@ export default function Home() {
       setNotice('Warehouse created');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to create warehouse');
+    } finally {
+      setActionBusy('');
+    }
+  }
+
+  async function createInvoice(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!session || !selectedTenant?.defaultFiscalYearId) return;
+
+    setActionBusy('invoice-create');
+    setError('');
+    setNotice('');
+    try {
+      const endpoint = invoiceForm.kind === 'sales' ? '/api/accounting/sales-invoices' : '/api/accounting/purchase-invoices';
+      const shared = {
+        tenantId: selectedTenant.id,
+        fiscalYearId: selectedTenant.defaultFiscalYearId,
+        invoiceNo: invoiceForm.invoiceNo,
+        dateAd: invoiceForm.dateAd,
+        dateBs: invoiceForm.dateBs || undefined,
+        items: [
+          {
+            itemId: invoiceItemId,
+            quantity: Number(invoiceForm.quantity),
+            rate: Number(invoiceRate),
+            vatRate: Number(invoiceVatRate),
+          },
+        ],
+      };
+
+      await apiRequest(endpoint, session.token, {
+        method: 'POST',
+        body: JSON.stringify(
+          invoiceForm.kind === 'sales'
+            ? {
+                ...shared,
+                customerId: invoicePartyId,
+                receivableAccountId,
+                salesAccountId,
+                vatPayableAccountId,
+              }
+            : {
+                ...shared,
+                vendorId: invoicePartyId,
+                payableAccountId,
+                purchaseAccountId,
+                vatReceivableAccountId,
+              },
+        ),
+      });
+
+      setInvoiceForm((current) => ({ ...current, invoiceNo: '', quantity: '1' }));
+      setNotice(invoiceForm.kind === 'sales' ? 'Sales invoice posted' : 'Purchase invoice posted');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to post invoice');
     } finally {
       setActionBusy('');
     }
@@ -1032,6 +1126,207 @@ export default function Home() {
               ))}
             </tbody>
           </table>
+        </section>
+
+        <section className="section-block">
+          <div className="section-heading">
+            <div>
+              <h2>Invoice Posting</h2>
+              <p className="muted">Post a single-line sales or purchase invoice into accounting journals.</p>
+            </div>
+          </div>
+
+          <form className="form-grid form-grid-invoice" onSubmit={createInvoice}>
+            <label>
+              Type
+              <select
+                value={invoiceForm.kind}
+                onChange={(event) => setInvoiceForm({ ...invoiceForm, kind: event.target.value, partyId: '' })}
+              >
+                <option value="sales">Sales</option>
+                <option value="purchase">Purchase</option>
+              </select>
+            </label>
+            <label>
+              Invoice No.
+              <input
+                required
+                value={invoiceForm.invoiceNo}
+                onChange={(event) => setInvoiceForm({ ...invoiceForm, invoiceNo: event.target.value })}
+              />
+            </label>
+            <label>
+              Date A.D.
+              <input
+                required
+                type="date"
+                value={invoiceForm.dateAd}
+                onChange={(event) => setInvoiceForm({ ...invoiceForm, dateAd: event.target.value })}
+              />
+            </label>
+            <label>
+              Date B.S.
+              <input
+                value={invoiceForm.dateBs}
+                onChange={(event) => setInvoiceForm({ ...invoiceForm, dateBs: event.target.value })}
+              />
+            </label>
+            <label>
+              {invoiceForm.kind === 'sales' ? 'Customer' : 'Vendor'}
+              <select
+                required
+                value={invoicePartyId}
+                onChange={(event) => setInvoiceForm({ ...invoiceForm, partyId: event.target.value })}
+              >
+                <option value="">Select</option>
+                {(invoiceForm.kind === 'sales' ? customers : vendors).map((party) => (
+                  <option key={party.id} value={party.id}>
+                    {party.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Item
+              <select
+                required
+                value={invoiceItemId}
+                onChange={(event) => {
+                  const item = items.find((entry) => entry.id === event.target.value);
+                  setInvoiceForm({
+                    ...invoiceForm,
+                    itemId: event.target.value,
+                    rate: invoiceForm.kind === 'sales' ? item?.saleRate ?? invoiceForm.rate : item?.purchaseRate ?? invoiceForm.rate,
+                    vatRate: item?.vatRate ?? invoiceForm.vatRate,
+                  });
+                }}
+              >
+                <option value="">Select</option>
+                {items.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.sku} - {item.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Qty
+              <input
+                required
+                min="0.001"
+                step="0.001"
+                type="number"
+                value={invoiceForm.quantity}
+                onChange={(event) => setInvoiceForm({ ...invoiceForm, quantity: event.target.value })}
+              />
+            </label>
+            <label>
+              Rate
+              <input
+                required
+                min="0"
+                step="0.01"
+                type="number"
+                value={invoiceRate}
+                onChange={(event) => setInvoiceForm({ ...invoiceForm, rate: event.target.value })}
+              />
+            </label>
+            <label>
+              VAT %
+              <input
+                required
+                min="0"
+                step="0.01"
+                type="number"
+                value={invoiceVatRate}
+                onChange={(event) => setInvoiceForm({ ...invoiceForm, vatRate: event.target.value })}
+              />
+            </label>
+            <label>
+              {invoiceForm.kind === 'sales' ? 'Debit A/C' : 'Credit A/C'}
+              <select
+                required
+                value={invoiceForm.kind === 'sales' ? receivableAccountId : payableAccountId}
+                onChange={(event) =>
+                  setInvoiceForm(
+                    invoiceForm.kind === 'sales'
+                      ? { ...invoiceForm, receivableAccountId: event.target.value }
+                      : { ...invoiceForm, payableAccountId: event.target.value },
+                  )
+                }
+              >
+                <option value="">Select</option>
+                {(invoiceForm.kind === 'sales' ? assetAccounts : liabilityAccounts).map((account) => (
+                  <option key={account.id} value={account.id}>
+                    {account.code} - {account.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              {invoiceForm.kind === 'sales' ? 'Income A/C' : 'Expense A/C'}
+              <select
+                required
+                value={invoiceForm.kind === 'sales' ? salesAccountId : purchaseAccountId}
+                onChange={(event) =>
+                  setInvoiceForm(
+                    invoiceForm.kind === 'sales'
+                      ? { ...invoiceForm, salesAccountId: event.target.value }
+                      : { ...invoiceForm, purchaseAccountId: event.target.value },
+                  )
+                }
+              >
+                <option value="">Select</option>
+                {(invoiceForm.kind === 'sales' ? incomeAccounts : expenseAccounts).map((account) => (
+                  <option key={account.id} value={account.id}>
+                    {account.code} - {account.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              VAT A/C
+              <select
+                required
+                value={invoiceForm.kind === 'sales' ? vatPayableAccountId : vatReceivableAccountId}
+                onChange={(event) =>
+                  setInvoiceForm(
+                    invoiceForm.kind === 'sales'
+                      ? { ...invoiceForm, vatPayableAccountId: event.target.value }
+                      : { ...invoiceForm, vatReceivableAccountId: event.target.value },
+                  )
+                }
+              >
+                <option value="">Select</option>
+                {(invoiceForm.kind === 'sales' ? liabilityAccounts : assetAccounts).map((account) => (
+                  <option key={account.id} value={account.id}>
+                    {account.code} - {account.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="form-actions">
+              <button
+                className="primary-button"
+                disabled={
+                  !selectedTenant?.defaultFiscalYearId ||
+                  !invoicePartyId ||
+                  !invoiceItemId ||
+                  !invoiceRate ||
+                  (!receivableAccountId && invoiceForm.kind === 'sales') ||
+                  (!salesAccountId && invoiceForm.kind === 'sales') ||
+                  (!vatPayableAccountId && invoiceForm.kind === 'sales') ||
+                  (!payableAccountId && invoiceForm.kind === 'purchase') ||
+                  (!purchaseAccountId && invoiceForm.kind === 'purchase') ||
+                  (!vatReceivableAccountId && invoiceForm.kind === 'purchase') ||
+                  actionBusy === 'invoice-create'
+                }
+                type="submit"
+              >
+                {actionBusy === 'invoice-create' ? 'Posting...' : 'Post Invoice'}
+              </button>
+            </div>
+          </form>
         </section>
 
         <section className="section-block">

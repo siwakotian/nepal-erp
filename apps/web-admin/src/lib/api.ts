@@ -47,6 +47,7 @@ export interface Tenant {
   panVatNumber?: string | null;
   status: string;
   defaultCalendar: string;
+  defaultFiscalYearId?: string | null;
   branches: Array<{ id: string; name: string; code: string; active: boolean }>;
   tenantModules: TenantModule[];
   licenses: TenantLicense[];

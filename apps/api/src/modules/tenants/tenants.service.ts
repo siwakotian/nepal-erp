@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { AccountType } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 import { AuditLogService } from '../audit/audit-log.service';
 import { PrismaService } from '../../database/prisma.service';
@@ -32,6 +33,58 @@ export class TenantsService {
           panVatNumber: dto.panVatNumber,
           defaultCalendar: dto.defaultCalendar,
           branches: { create: { name: 'Head Office', code: 'HO' } },
+        },
+      });
+      const fiscalYear = await tx.fiscalYear.create({
+        data: {
+          tenantId: created.id,
+          label: '2082/83',
+          startAd: new Date('2025-07-17'),
+          endAd: new Date('2026-07-16'),
+          startBs: '2082-04-01',
+          endBs: '2083-03-31',
+        },
+      });
+      await tx.tenant.update({
+        where: { id: created.id },
+        data: { defaultFiscalYearId: fiscalYear.id },
+      });
+      const starterAccounts: Array<[string, string, AccountType]> = [
+        ['1000', 'Cash and Bank', AccountType.ASSET],
+        ['1100', 'Accounts Receivable', AccountType.ASSET],
+        ['1200', 'VAT Receivable', AccountType.ASSET],
+        ['2000', 'Accounts Payable', AccountType.LIABILITY],
+        ['2100', 'VAT Payable', AccountType.LIABILITY],
+        ['3000', 'Owner Equity', AccountType.EQUITY],
+        ['4000', 'Sales Revenue', AccountType.INCOME],
+        ['5000', 'Purchase Expense', AccountType.EXPENSE],
+      ];
+      await tx.chartOfAccount.createMany({
+        data: starterAccounts.map(([code, name, type]) => ({
+          tenantId: created.id,
+          code,
+          name,
+          type,
+        })),
+      });
+      await tx.customer.create({
+        data: { tenantId: created.id, name: 'Walk-in Customer', panVatNo: '999999999' },
+      });
+      await tx.vendor.create({
+        data: { tenantId: created.id, name: 'General Supplier', panVatNo: '888888888' },
+      });
+      await tx.warehouse.create({
+        data: { tenantId: created.id, name: 'Main Warehouse', code: 'MAIN' },
+      });
+      await tx.item.create({
+        data: {
+          tenantId: created.id,
+          sku: 'DEMO-ITEM',
+          name: 'Demo Trading Item',
+          unit: 'pcs',
+          saleRate: 1000,
+          purchaseRate: 800,
+          vatRate: 13,
         },
       });
       const admin = await tx.user.create({

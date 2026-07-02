@@ -199,6 +199,20 @@ async function main() {
     });
   }
 
+  await prisma.item.upsert({
+    where: { tenantId_sku: { tenantId: tenant.id, sku: 'DEMO-ITEM' } },
+    update: {},
+    create: {
+      tenantId: tenant.id,
+      sku: 'DEMO-ITEM',
+      name: 'Demo Trading Item',
+      unit: 'pcs',
+      saleRate: 1000,
+      purchaseRate: 800,
+      vatRate: 13,
+    },
+  });
+
   await prisma.auditLog.create({
     data: {
       tenantId: tenant.id,
