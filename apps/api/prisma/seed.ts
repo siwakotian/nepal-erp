@@ -70,7 +70,11 @@ async function main() {
 
   const superadmin = await prisma.user.upsert({
     where: { email: process.env.SUPERADMIN_EMAIL ?? 'superadmin@local.erp' },
-    update: { isSuperadmin: true, active: true },
+    update: {
+      isSuperadmin: true,
+      active: true,
+      passwordHash: await bcrypt.hash(process.env.SUPERADMIN_PASSWORD ?? 'ChangeMe123!', 10),
+    },
     create: {
       email: process.env.SUPERADMIN_EMAIL ?? 'superadmin@local.erp',
       fullName: 'Platform Superadmin',

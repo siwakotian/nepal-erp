@@ -233,6 +233,19 @@ Password: ChangeMe123!
 
 If you changed `SUPERADMIN_EMAIL` or `SUPERADMIN_PASSWORD` before running `pnpm prisma:seed`, use those values instead.
 
+If login says `Invalid credentials`, reset the superadmin password from the current `.env` values:
+
+```bash
+docker compose run --rm api pnpm user:reset-superadmin
+```
+
+Then log in with:
+
+```text
+Email: value of SUPERADMIN_EMAIL
+Password: value of SUPERADMIN_PASSWORD
+```
+
 After frontend or API code changes, rebuild both services:
 
 ```bash
