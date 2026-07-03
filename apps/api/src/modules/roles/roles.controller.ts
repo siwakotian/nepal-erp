@@ -4,6 +4,7 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Permissions } from '../../common/decorators/permissions.decorator';
 import { PermissionsGuard } from '../../common/guards/permissions.guard';
 import { RequestUser } from '../../common/types/request-user';
+import { resolveTenantScope, scopeTenantDto } from '../../common/utils/tenant-scope';
 import { CreateRoleDto } from './dto/create-role.dto';
 import { RolesService } from './roles.service';
 
@@ -14,8 +15,8 @@ export class RolesController {
 
   @Get()
   @Permissions('roles.read')
-  list(@Query('tenantId') tenantId: string) {
-    return this.roles.list(tenantId);
+  list(@Query('tenantId') tenantId: string, @CurrentUser() user: RequestUser) {
+    return this.roles.list(resolveTenantScope(user, tenantId));
   }
 
   @Get('permissions')
@@ -27,6 +28,6 @@ export class RolesController {
   @Post()
   @Permissions('roles.create')
   create(@Body() dto: CreateRoleDto, @CurrentUser() user: RequestUser) {
-    return this.roles.create(dto, user.sub);
+    return this.roles.create(scopeTenantDto(user, dto), user.sub);
   }
 }

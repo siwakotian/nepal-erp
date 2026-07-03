@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import { AccountType } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 import { AuditLogService } from '../audit/audit-log.service';
@@ -25,13 +25,15 @@ export class TenantsService {
     private readonly audit: AuditLogService,
   ) {}
 
-  async list() {
-    const tenants = await this.prisma.tenant.findMany({ select: { id: true } });
+  async list(tenantId?: string) {
+    const where = tenantId ? { id: tenantId } : {};
+    const tenants = await this.prisma.tenant.findMany({ where, select: { id: true } });
     for (const tenant of tenants) {
       await this.ensureTenantStarterData(tenant.id);
     }
 
     return this.prisma.tenant.findMany({
+      where,
       include: {
         branches: true,
         tenantModules: { include: { module: true } },
@@ -210,9 +212,10 @@ export class TenantsService {
     return branch;
   }
 
-  async setBranchStatus(id: string, active: boolean, actorId?: string) {
+  async setBranchStatus(id: string, active: boolean, actorId?: string, actorTenantId?: string) {
     const branch = await this.prisma.branch.findUnique({ where: { id } });
     if (!branch) throw new BadRequestException('Branch not found');
+    if (actorTenantId && branch.tenantId !== actorTenantId) throw new ForbiddenException('Cannot access another tenant');
     if (active && !branch.active) {
       const [activeBranches, activeLicense] = await Promise.all([
         this.prisma.branch.count({ where: { tenantId: branch.tenantId, active: true } }),

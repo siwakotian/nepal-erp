@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { AuditLogService } from '../audit/audit-log.service';
 import { PrismaService } from '../../database/prisma.service';
 import { CreateRoleDto } from './dto/create-role.dto';
@@ -26,6 +26,12 @@ export class RolesService {
     const permissions = await this.prisma.permission.findMany({
       where: { key: { in: dto.permissionKeys } },
     });
+    const foundKeys = new Set(permissions.map((permission) => permission.key));
+    const missingKeys = dto.permissionKeys.filter((key) => !foundKeys.has(key));
+    if (missingKeys.length > 0) {
+      throw new BadRequestException(`Unknown permissions: ${missingKeys.join(', ')}`);
+    }
+
     const role = await this.prisma.role.create({
       data: {
         tenantId: dto.tenantId,

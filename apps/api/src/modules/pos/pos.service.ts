@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import { AuditLogService } from '../audit/audit-log.service';
 import { PrismaService } from '../../database/prisma.service';
 import { PosSyncDto } from './dto/pos-sync.dto';
@@ -31,9 +31,10 @@ export class PosService {
     }
   }
 
-  async setTerminalStatus(id: string, active: boolean, actorId?: string) {
+  async setTerminalStatus(id: string, active: boolean, actorId?: string, actorTenantId?: string) {
     const terminal = await this.prisma.posTerminal.findUnique({ where: { id } });
     if (!terminal) throw new BadRequestException('POS terminal not found');
+    if (actorTenantId && terminal.tenantId !== actorTenantId) throw new ForbiddenException('Cannot access another tenant');
     if (active && !terminal.active) await this.ensureTerminalLimit(terminal.tenantId);
 
     const updated = await this.prisma.posTerminal.update({ where: { id }, data: { active } });

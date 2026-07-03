@@ -1,4 +1,4 @@
-import { IsDateString, IsNumber, IsOptional, IsString } from 'class-validator';
+import { IsDateString, IsNumber, IsOptional, IsString, Min } from 'class-validator';
 
 export class CreateStockTransferDto {
   @IsString()
@@ -14,6 +14,7 @@ export class CreateStockTransferDto {
   toWarehouseId!: string;
 
   @IsNumber()
+  @Min(0.001)
   quantity!: number;
 
   @IsDateString()

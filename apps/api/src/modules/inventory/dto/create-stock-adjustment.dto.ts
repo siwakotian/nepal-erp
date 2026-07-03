@@ -1,4 +1,4 @@
-import { IsDateString, IsNumber, IsOptional, IsString } from 'class-validator';
+import { IsDateString, IsNumber, IsOptional, IsString, NotEquals } from 'class-validator';
 
 export class CreateStockAdjustmentDto {
   @IsString()
@@ -11,6 +11,7 @@ export class CreateStockAdjustmentDto {
   warehouseId!: string;
 
   @IsNumber()
+  @NotEquals(0)
   quantity!: number;
 
   @IsDateString()

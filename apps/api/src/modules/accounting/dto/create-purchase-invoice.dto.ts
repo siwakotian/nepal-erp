@@ -1,5 +1,5 @@
-import { Type } from 'class-transformer';
-import { IsArray, IsDateString, IsNumber, IsOptional, IsString, ValidateNested } from 'class-validator';
+import { Transform, Type } from 'class-transformer';
+import { ArrayMinSize, IsArray, IsDateString, IsNotEmpty, IsNumber, IsOptional, IsString, ValidateNested } from 'class-validator';
 import { InvoiceItemDto } from './create-sales-invoice.dto';
 
 export class CreatePurchaseInvoiceDto {
@@ -12,7 +12,9 @@ export class CreatePurchaseInvoiceDto {
   @IsString()
   fiscalYearId!: string;
 
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
+  @IsNotEmpty()
   invoiceNo!: string;
 
   @IsDateString()
@@ -35,6 +37,7 @@ export class CreatePurchaseInvoiceDto {
   vatReceivableAccountId!: string;
 
   @IsArray()
+  @ArrayMinSize(1)
   @ValidateNested({ each: true })
   @Type(() => InvoiceItemDto)
   items!: InvoiceItemDto[];

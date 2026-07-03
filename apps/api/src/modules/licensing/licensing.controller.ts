@@ -4,6 +4,7 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Permissions } from '../../common/decorators/permissions.decorator';
 import { PermissionsGuard } from '../../common/guards/permissions.guard';
 import { RequestUser } from '../../common/types/request-user';
+import { scopeTenantDto } from '../../common/utils/tenant-scope';
 import { AssignLicenseDto } from './dto/assign-license.dto';
 import { LicensingService } from './licensing.service';
 
@@ -21,6 +22,6 @@ export class LicensingController {
   @Post('assign')
   @Permissions('licensing.manage')
   assign(@Body() dto: AssignLicenseDto, @CurrentUser() user: RequestUser) {
-    return this.licensing.assign(dto, user.sub);
+    return this.licensing.assign(scopeTenantDto(user, dto), user.sub);
   }
 }

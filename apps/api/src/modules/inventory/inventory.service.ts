@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import { Prisma, StockMovementType } from '@prisma/client';
 import { AuditLogService } from '../audit/audit-log.service';
 import { PrismaService } from '../../database/prisma.service';
@@ -54,9 +54,10 @@ export class InventoryService {
     return warehouse;
   }
 
-  async setItemStatus(id: string, active: boolean, actorId?: string) {
+  async setItemStatus(id: string, active: boolean, actorId?: string, actorTenantId?: string) {
     const existing = await this.prisma.item.findUnique({ where: { id } });
     if (!existing) throw new BadRequestException('Item not found');
+    if (actorTenantId && existing.tenantId !== actorTenantId) throw new ForbiddenException('Cannot access another tenant');
     if (!active) {
       const stock = await this.prisma.stockMovement.aggregate({
         where: { tenantId: existing.tenantId, itemId: id },
@@ -79,9 +80,10 @@ export class InventoryService {
     return item;
   }
 
-  async setWarehouseStatus(id: string, active: boolean, actorId?: string) {
+  async setWarehouseStatus(id: string, active: boolean, actorId?: string, actorTenantId?: string) {
     const existing = await this.prisma.warehouse.findUnique({ where: { id } });
     if (!existing) throw new BadRequestException('Warehouse not found');
+    if (actorTenantId && existing.tenantId !== actorTenantId) throw new ForbiddenException('Cannot access another tenant');
     if (!active) {
       const stock = await this.prisma.stockMovement.aggregate({
         where: { tenantId: existing.tenantId, warehouseId: id },
@@ -126,6 +128,18 @@ export class InventoryService {
 
   async createStockAdjustment(dto: CreateStockAdjustmentDto, actorId?: string) {
     await this.ensureActiveItemAndWarehouses(dto.tenantId, dto.itemId, [dto.warehouseId]);
+    if (dto.quantity < 0) {
+      const movements = await this.prisma.stockMovement.findMany({
+        where: { tenantId: dto.tenantId, itemId: dto.itemId, warehouseId: dto.warehouseId },
+        select: { quantity: true, item: { select: { sku: true, name: true } } },
+      });
+      const available = movements.reduce((sum, movement) => sum + Number(movement.quantity), 0);
+      if (available + dto.quantity < -0.0005) {
+        const label = movements[0]?.item ? `${movements[0].item.sku} - ${movements[0].item.name}` : dto.itemId;
+        throw new BadRequestException(`Insufficient stock for adjustment. ${label} has ${available} available`);
+      }
+    }
+
     const movement = await this.prisma.stockMovement.create({
       data: {
         tenantId: dto.tenantId,

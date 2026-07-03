@@ -1,4 +1,5 @@
-import { IsDateString, IsNumber, IsOptional, IsString } from 'class-validator';
+import { Transform } from 'class-transformer';
+import { IsDateString, IsNotEmpty, IsNumber, IsOptional, IsString, Min } from 'class-validator';
 
 export class CreateReceiptDto {
   @IsString()
@@ -7,7 +8,9 @@ export class CreateReceiptDto {
   @IsString()
   fiscalYearId!: string;
 
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
+  @IsNotEmpty()
   voucherNo!: string;
 
   @IsDateString()
@@ -18,6 +21,7 @@ export class CreateReceiptDto {
   dateBs?: string;
 
   @IsNumber()
+  @Min(0.01)
   amount!: number;
 
   @IsString()
@@ -38,7 +42,9 @@ export class CreatePaymentDto {
   @IsString()
   fiscalYearId!: string;
 
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
+  @IsNotEmpty()
   voucherNo!: string;
 
   @IsDateString()
@@ -49,6 +55,7 @@ export class CreatePaymentDto {
   dateBs?: string;
 
   @IsNumber()
+  @Min(0.01)
   amount!: number;
 
   @IsString()

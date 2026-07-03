@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import * as bcrypt from 'bcryptjs';
 import { AuditLogService } from '../audit/audit-log.service';
 import { PrismaService } from '../../database/prisma.service';
@@ -46,14 +46,22 @@ export class UsersService {
   async create(dto: CreateUserDto, actorId?: string) {
     await this.ensureUserLimit(dto.tenantId);
     const passwordHash = await bcrypt.hash(dto.password, 10);
-    const roleId =
-      dto.roleId ||
-      (
-        await this.prisma.role.findFirst({
-          where: { tenantId: dto.tenantId, name: 'Admin' },
-          select: { id: true },
-        })
-      )?.id;
+    let roleId = dto.roleId;
+    if (roleId) {
+      const role = await this.prisma.role.findFirst({
+        where: { id: roleId, tenantId: dto.tenantId },
+        select: { id: true },
+      });
+      if (!role) throw new BadRequestException('Role does not belong to this tenant');
+    } else {
+      roleId =
+        (
+          await this.prisma.role.findFirst({
+            where: { tenantId: dto.tenantId, name: 'Admin' },
+            select: { id: true },
+          })
+        )?.id;
+    }
 
     const user = await this.prisma.$transaction(async (tx) => {
       const created = await tx.user.create({
@@ -96,12 +104,13 @@ export class UsersService {
     });
   }
 
-  async setStatus(id: string, active: boolean, actorId?: string) {
+  async setStatus(id: string, active: boolean, actorId?: string, actorTenantId?: string) {
     const existing = await this.prisma.user.findUnique({
       where: { id },
       select: { tenantId: true, active: true, isSuperadmin: true },
     });
     if (!existing) throw new BadRequestException('User not found');
+    if (actorTenantId && existing.tenantId !== actorTenantId) throw new ForbiddenException('Cannot access another tenant');
     if (active && !existing.active && existing.tenantId && !existing.isSuperadmin) {
       await this.ensureUserLimit(existing.tenantId);
     }
@@ -122,7 +131,14 @@ export class UsersService {
     return user;
   }
 
-  async resetPassword(id: string, dto: ResetUserPasswordDto, actorId?: string) {
+  async resetPassword(id: string, dto: ResetUserPasswordDto, actorId?: string, actorTenantId?: string) {
+    const existing = await this.prisma.user.findUnique({
+      where: { id },
+      select: { tenantId: true },
+    });
+    if (!existing) throw new BadRequestException('User not found');
+    if (actorTenantId && existing.tenantId !== actorTenantId) throw new ForbiddenException('Cannot access another tenant');
+
     const passwordHash = await bcrypt.hash(dto.password, 10);
     const user = await this.prisma.user.update({
       where: { id },

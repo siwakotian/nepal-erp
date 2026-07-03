@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import { Prisma, StockMovementType } from '@prisma/client';
 import { AuditLogService } from '../audit/audit-log.service';
 import { PrismaService } from '../../database/prisma.service';
@@ -46,9 +46,10 @@ export class AccountingService {
     return account;
   }
 
-  async setAccountStatus(id: string, active: boolean, actorId?: string) {
+  async setAccountStatus(id: string, active: boolean, actorId?: string, actorTenantId?: string) {
     const existing = await this.prisma.chartOfAccount.findUnique({ where: { id } });
     if (!existing) throw new BadRequestException('Account not found');
+    if (actorTenantId && existing.tenantId !== actorTenantId) throw new ForbiddenException('Cannot access another tenant');
     if (!active) {
       const [debits, credits] = await Promise.all([
         this.prisma.journalEntryLine.aggregate({
@@ -95,13 +96,51 @@ export class AccountingService {
     }
   }
 
-  private async ensureOpenFiscalYear(tenantId: string, fiscalYearId: string) {
+  private async ensureJournalVoucherAvailable(tenantId: string, voucherNo: string) {
+    const existing = await this.prisma.journalEntry.findUnique({
+      where: { tenantId_voucherNo: { tenantId, voucherNo } },
+      select: { id: true },
+    });
+    if (existing) throw new BadRequestException(`Journal voucher ${voucherNo} already exists`);
+  }
+
+  private async ensureSalesInvoiceNoAvailable(tenantId: string, invoiceNo: string) {
+    const existing = await this.prisma.salesInvoice.findUnique({
+      where: { tenantId_invoiceNo: { tenantId, invoiceNo } },
+      select: { id: true },
+    });
+    if (existing) throw new BadRequestException(`Sales invoice ${invoiceNo} already exists`);
+  }
+
+  private async ensurePurchaseInvoiceNoAvailable(tenantId: string, invoiceNo: string) {
+    const existing = await this.prisma.purchaseInvoice.findUnique({
+      where: { tenantId_invoiceNo: { tenantId, invoiceNo } },
+      select: { id: true },
+    });
+    if (existing) throw new BadRequestException(`Purchase invoice ${invoiceNo} already exists`);
+  }
+
+  private async ensureSettlementVoucherAvailable(tenantId: string, voucherNo: string, kind: 'receipt' | 'payment') {
+    const existing =
+      kind === 'receipt'
+        ? await this.prisma.receipt.findFirst({ where: { tenantId, voucherNo }, select: { id: true } })
+        : await this.prisma.payment.findFirst({ where: { tenantId, voucherNo }, select: { id: true } });
+    if (existing) throw new BadRequestException(`${kind === 'receipt' ? 'Receipt' : 'Payment'} voucher ${voucherNo} already exists`);
+  }
+
+  private async ensureFiscalYearPostingAllowed(tenantId: string, fiscalYearId: string, dateAd: string | Date) {
     const fiscalYear = await this.prisma.fiscalYear.findFirst({
       where: { id: fiscalYearId, tenantId },
-      select: { label: true, closed: true },
+      select: { label: true, closed: true, startAd: true, endAd: true },
     });
     if (!fiscalYear) throw new BadRequestException('Fiscal year does not belong to this tenant');
     if (fiscalYear.closed) throw new BadRequestException(`Fiscal year ${fiscalYear.label} is closed`);
+
+    const postingDate = new Date(dateAd);
+    if (Number.isNaN(postingDate.getTime())) throw new BadRequestException('Posting date is invalid');
+    if (postingDate < fiscalYear.startAd || postingDate > fiscalYear.endAd) {
+      throw new BadRequestException(`Posting date must be within fiscal year ${fiscalYear.label}`);
+    }
   }
 
   private async ensureActiveInventoryForInvoice(tenantId: string, itemIds: string[], warehouseId: string) {
@@ -168,7 +207,8 @@ export class AccountingService {
   }
 
   async createJournal(dto: CreateJournalEntryDto, actorId?: string) {
-    await this.ensureOpenFiscalYear(dto.tenantId, dto.fiscalYearId);
+    await this.ensureFiscalYearPostingAllowed(dto.tenantId, dto.fiscalYearId, dto.dateAd);
+    await this.ensureJournalVoucherAvailable(dto.tenantId, dto.voucherNo);
     if (dto.lines.length < 2) throw new BadRequestException('Journal entry needs at least two lines');
     const debit = dto.lines.reduce((sum, line) => sum + Number(line.debit), 0);
     const credit = dto.lines.reduce((sum, line) => sum + Number(line.credit), 0);
@@ -217,7 +257,11 @@ export class AccountingService {
   }
 
   async createSalesInvoice(dto: CreateSalesInvoiceDto, actorId?: string) {
-    await this.ensureOpenFiscalYear(dto.tenantId, dto.fiscalYearId);
+    await this.ensureFiscalYearPostingAllowed(dto.tenantId, dto.fiscalYearId, dto.dateAd);
+    await Promise.all([
+      this.ensureSalesInvoiceNoAvailable(dto.tenantId, dto.invoiceNo),
+      this.ensureJournalVoucherAvailable(dto.tenantId, `SI-${dto.invoiceNo}`),
+    ]);
     const subtotal = dto.items.reduce((sum, item) => sum + item.quantity * item.rate, 0);
     const vatAmount = dto.items.reduce((sum, item) => sum + (item.quantity * item.rate * item.vatRate) / 100, 0);
     const total = subtotal + vatAmount;
@@ -339,7 +383,11 @@ export class AccountingService {
   }
 
   async createPurchaseInvoice(dto: CreatePurchaseInvoiceDto, actorId?: string) {
-    await this.ensureOpenFiscalYear(dto.tenantId, dto.fiscalYearId);
+    await this.ensureFiscalYearPostingAllowed(dto.tenantId, dto.fiscalYearId, dto.dateAd);
+    await Promise.all([
+      this.ensurePurchaseInvoiceNoAvailable(dto.tenantId, dto.invoiceNo),
+      this.ensureJournalVoucherAvailable(dto.tenantId, `PI-${dto.invoiceNo}`),
+    ]);
     const subtotal = dto.items.reduce((sum, item) => sum + item.quantity * item.rate, 0);
     const vatAmount = dto.items.reduce((sum, item) => sum + (item.quantity * item.rate * item.vatRate) / 100, 0);
     const total = subtotal + vatAmount;
@@ -430,11 +478,12 @@ export class AccountingService {
     return invoice;
   }
 
-  async cancelSalesInvoice(id: string, actorId?: string) {
+  async cancelSalesInvoice(id: string, actorId?: string, actorTenantId?: string) {
     const invoice = await this.prisma.salesInvoice.findUnique({ where: { id } });
     if (!invoice) throw new BadRequestException('Sales invoice not found');
+    if (actorTenantId && invoice.tenantId !== actorTenantId) throw new ForbiddenException('Cannot access another tenant');
     if (invoice.status === 'CANCELLED') return invoice;
-    await this.ensureOpenFiscalYear(invoice.tenantId, invoice.fiscalYearId);
+    await this.ensureFiscalYearPostingAllowed(invoice.tenantId, invoice.fiscalYearId, invoice.dateAd);
 
     const reversal = await this.prisma.$transaction(async (tx) => {
       const updated = await tx.salesInvoice.update({
@@ -451,7 +500,7 @@ export class AccountingService {
             tenantId: invoice.tenantId,
             fiscalYearId: invoice.fiscalYearId,
             voucherNo: `CN-SI-${invoice.invoiceNo}`,
-            dateAd: new Date(),
+            dateAd: invoice.dateAd,
             source: 'SALES_INVOICE',
             narration: `Cancel sales invoice ${invoice.invoiceNo}`,
             lines: {
@@ -478,7 +527,7 @@ export class AccountingService {
             warehouseId: movement.warehouseId,
             type: StockMovementType.ADJUSTMENT,
             quantity: new Prisma.Decimal(movement.quantity).negated(),
-            dateAd: new Date(),
+            dateAd: invoice.dateAd,
             dateBs: movement.dateBs,
             reference: `CN-SI-${invoice.invoiceNo}`,
           })),
@@ -498,11 +547,12 @@ export class AccountingService {
     return reversal;
   }
 
-  async cancelPurchaseInvoice(id: string, actorId?: string) {
+  async cancelPurchaseInvoice(id: string, actorId?: string, actorTenantId?: string) {
     const invoice = await this.prisma.purchaseInvoice.findUnique({ where: { id } });
     if (!invoice) throw new BadRequestException('Purchase invoice not found');
+    if (actorTenantId && invoice.tenantId !== actorTenantId) throw new ForbiddenException('Cannot access another tenant');
     if (invoice.status === 'CANCELLED') return invoice;
-    await this.ensureOpenFiscalYear(invoice.tenantId, invoice.fiscalYearId);
+    await this.ensureFiscalYearPostingAllowed(invoice.tenantId, invoice.fiscalYearId, invoice.dateAd);
 
     const reversal = await this.prisma.$transaction(async (tx) => {
       const updated = await tx.purchaseInvoice.update({
@@ -519,7 +569,7 @@ export class AccountingService {
             tenantId: invoice.tenantId,
             fiscalYearId: invoice.fiscalYearId,
             voucherNo: `CN-PI-${invoice.invoiceNo}`,
-            dateAd: new Date(),
+            dateAd: invoice.dateAd,
             source: 'PURCHASE_INVOICE',
             narration: `Cancel purchase invoice ${invoice.invoiceNo}`,
             lines: {
@@ -546,7 +596,7 @@ export class AccountingService {
             warehouseId: movement.warehouseId,
             type: StockMovementType.ADJUSTMENT,
             quantity: new Prisma.Decimal(movement.quantity).negated(),
-            dateAd: new Date(),
+            dateAd: invoice.dateAd,
             dateBs: movement.dateBs,
             reference: `CN-PI-${invoice.invoiceNo}`,
           })),
@@ -567,7 +617,11 @@ export class AccountingService {
   }
 
   async createReceipt(dto: CreateReceiptDto, actorId?: string) {
-    await this.ensureOpenFiscalYear(dto.tenantId, dto.fiscalYearId);
+    await this.ensureFiscalYearPostingAllowed(dto.tenantId, dto.fiscalYearId, dto.dateAd);
+    await Promise.all([
+      this.ensureSettlementVoucherAvailable(dto.tenantId, dto.voucherNo, 'receipt'),
+      this.ensureJournalVoucherAvailable(dto.tenantId, `RV-${dto.voucherNo}`),
+    ]);
     await this.ensureActiveAccounts(dto.tenantId, [dto.cashAccountId, dto.receivableAccountId]);
     const receipt = await this.prisma.$transaction(async (tx) => {
       const created = await tx.receipt.create({
@@ -621,7 +675,11 @@ export class AccountingService {
   }
 
   async createPayment(dto: CreatePaymentDto, actorId?: string) {
-    await this.ensureOpenFiscalYear(dto.tenantId, dto.fiscalYearId);
+    await this.ensureFiscalYearPostingAllowed(dto.tenantId, dto.fiscalYearId, dto.dateAd);
+    await Promise.all([
+      this.ensureSettlementVoucherAvailable(dto.tenantId, dto.voucherNo, 'payment'),
+      this.ensureJournalVoucherAvailable(dto.tenantId, `PV-${dto.voucherNo}`),
+    ]);
     await this.ensureActiveAccounts(dto.tenantId, [dto.cashAccountId, dto.payableAccountId]);
     const payment = await this.prisma.$transaction(async (tx) => {
       const created = await tx.payment.create({

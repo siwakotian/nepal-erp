@@ -268,28 +268,133 @@ export default function Home() {
   const settlementReceivableAccountId = settlementForm.receivableAccountId || receivableAccountId;
   const settlementPayableAccountId = settlementForm.payableAccountId || payableAccountId;
   const activeAccounts = accounts.filter((account) => account.active);
+  const invoiceNo = invoiceForm.invoiceNo.trim();
+  const settlementVoucherNo = settlementForm.voucherNo.trim();
+  const journalVoucherNo = journalForm.voucherNo.trim();
+  const tenantName = tenantForm.name.trim();
+  const tenantLegalName = tenantForm.legalName.trim();
+  const tenantPanVatNumber = tenantForm.panVatNumber.trim();
+  const tenantAdminEmail = tenantForm.adminEmail.trim();
+  const tenantAdminName = tenantForm.adminName.trim();
+  const branchCode = branchForm.code.trim();
+  const branchName = branchForm.name.trim();
+  const branchAddress = branchForm.address.trim();
+  const accountCode = accountForm.code.trim();
+  const accountName = accountForm.name.trim();
+  const partyName = partyForm.name.trim();
+  const partyPanVatNo = partyForm.panVatNo.trim();
+  const partyAddress = partyForm.address.trim();
+  const partyPhone = partyForm.phone.trim();
+  const partyEmail = partyForm.email.trim();
+  const itemSku = itemForm.sku.trim();
+  const itemName = itemForm.name.trim();
+  const itemUnit = itemForm.unit.trim();
+  const warehouseCode = warehouseForm.code.trim();
+  const warehouseName = warehouseForm.name.trim();
+  const roleName = roleForm.name.trim();
+  const roleDescription = roleForm.description.trim();
+  const userEmail = userForm.email.trim();
+  const userFullName = userForm.fullName.trim();
+  const journalVoucherExists = (voucherNo: string) => journalRegister.some((entry) => entry.voucherNo === voucherNo);
+  const invoiceNumberReason =
+    invoiceForm.kind === 'sales'
+      ? salesInvoices.some((invoice) => invoice.invoiceNo === invoiceNo)
+        ? `Sales invoice ${invoiceNo} already exists`
+        : journalVoucherExists(`SI-${invoiceNo}`)
+          ? `Journal voucher SI-${invoiceNo} already exists`
+          : ''
+      : purchaseInvoices.some((invoice) => invoice.invoiceNo === invoiceNo)
+        ? `Purchase invoice ${invoiceNo} already exists`
+        : journalVoucherExists(`PI-${invoiceNo}`)
+          ? `Journal voucher PI-${invoiceNo} already exists`
+          : '';
+  const settlementNumberReason =
+    settlementForm.kind === 'receipt'
+      ? receipts.some((voucher) => voucher.voucherNo === settlementVoucherNo)
+        ? `Receipt voucher ${settlementVoucherNo} already exists`
+        : journalVoucherExists(`RV-${settlementVoucherNo}`)
+          ? `Journal voucher RV-${settlementVoucherNo} already exists`
+          : ''
+      : payments.some((voucher) => voucher.voucherNo === settlementVoucherNo)
+        ? `Payment voucher ${settlementVoucherNo} already exists`
+        : journalVoucherExists(`PV-${settlementVoucherNo}`)
+          ? `Journal voucher PV-${settlementVoucherNo} already exists`
+          : '';
+  const postingDateReason = (dateAd: string) => {
+    if (!defaultFiscalYear || !dateAd) return '';
+    const postingDate = new Date(dateAd);
+    const startAd = new Date(defaultFiscalYear.startAd);
+    const endAd = new Date(defaultFiscalYear.endAd);
+    if (Number.isNaN(postingDate.getTime())) return 'Posting date is invalid';
+    if (postingDate < startAd || postingDate > endAd) {
+      return `Posting date must be within fiscal year ${defaultFiscalYear.label}`;
+    }
+    return '';
+  };
   const branchMissingReason = !selectedTenant
     ? 'Select a company'
     : branchLimitReached
       ? `Branch limit reached. Active ${activeBranchCount} of ${branchLimit}`
-      : !branchForm.code
+      : !branchCode
         ? 'Enter branch code'
-        : !branchForm.name
+        : !branchName
           ? 'Enter branch name'
           : '';
   const userMissingReason = !selectedTenant
     ? 'Select a company'
     : userLimitReached
       ? `User limit reached. Active ${activeUserCount} of ${userLimit}`
-      : !userForm.fullName
+      : !userFullName
         ? 'Enter full name'
-        : !userForm.email
+        : !userEmail
           ? 'Enter email'
           : !userForm.password
             ? 'Enter password'
             : userForm.password.length < 8
               ? 'Password must be at least 8 characters'
               : '';
+  const tenantMissingReason = !tenantName
+    ? 'Enter company name'
+    : !tenantAdminEmail
+      ? 'Enter admin email'
+      : !tenantAdminName
+        ? 'Enter admin name'
+        : !tenantForm.adminPassword
+          ? 'Enter admin password'
+          : tenantForm.adminPassword.length < 8
+            ? 'Admin password must be at least 8 characters'
+            : '';
+  const roleMissingReason = !selectedTenant
+    ? 'Select a company'
+    : !roleName
+      ? 'Enter role name'
+      : !roleForm.permissionKeys.length
+        ? 'Select at least one permission'
+        : '';
+  const accountMissingReason = !selectedTenant ? 'Select a company' : !accountCode ? 'Enter account code' : !accountName ? 'Enter account name' : '';
+  const partyMissingReason = !selectedTenant ? 'Select a company' : !partyName ? 'Enter party name' : '';
+  const itemMissingReason = !selectedTenant
+    ? 'Select a company'
+    : !itemSku
+      ? 'Enter item SKU'
+      : !itemName
+        ? 'Enter item name'
+        : !itemUnit
+          ? 'Enter item unit'
+          : Number(itemForm.saleRate) < 0
+            ? 'Sale rate cannot be negative'
+            : Number(itemForm.purchaseRate) < 0
+              ? 'Purchase rate cannot be negative'
+              : Number(itemForm.vatRate) < 0
+                ? 'VAT rate cannot be negative'
+          : '';
+  const warehouseMissingReason = !selectedTenant
+    ? 'Select a company'
+    : !warehouseCode
+      ? 'Enter warehouse code'
+      : !warehouseName
+        ? 'Enter warehouse name'
+        : '';
   const licenseMissingReason = !selectedTenant
     ? 'Select a company'
     : !licenseForm.planId
@@ -311,8 +416,12 @@ export default function Home() {
     ? 'Default fiscal year missing'
     : defaultFiscalYear?.closed
       ? `Default fiscal year ${defaultFiscalYear.label} is closed`
-    : !invoiceForm.invoiceNo
+    : postingDateReason(invoiceForm.dateAd)
+      ? postingDateReason(invoiceForm.dateAd)
+    : !invoiceNo
       ? 'Enter invoice number'
+      : invoiceNumberReason
+        ? invoiceNumberReason
       : !invoicePartyId
         ? invoiceForm.kind === 'sales'
           ? 'Create or select a customer'
@@ -345,8 +454,12 @@ export default function Home() {
     ? 'Default fiscal year missing'
     : defaultFiscalYear?.closed
       ? `Default fiscal year ${defaultFiscalYear.label} is closed`
-    : !settlementForm.voucherNo
+    : postingDateReason(settlementForm.dateAd)
+      ? postingDateReason(settlementForm.dateAd)
+    : !settlementVoucherNo
       ? 'Enter voucher number'
+      : settlementNumberReason
+        ? settlementNumberReason
       : !settlementForm.amount
         ? 'Enter amount'
         : !cashAccountId
@@ -360,8 +473,12 @@ export default function Home() {
     ? 'Default fiscal year missing'
     : defaultFiscalYear?.closed
       ? `Default fiscal year ${defaultFiscalYear.label} is closed`
-    : !journalForm.voucherNo
+    : postingDateReason(journalForm.dateAd)
+      ? postingDateReason(journalForm.dateAd)
+    : !journalVoucherNo
       ? 'Enter voucher number'
+      : journalVoucherExists(journalVoucherNo)
+        ? `Journal voucher ${journalVoucherNo} already exists`
       : !journalForm.debitAccountId
         ? 'Select debit account'
         : !journalForm.creditAccountId
@@ -375,6 +492,8 @@ export default function Home() {
                 : '';
   const stockItemId = stockForm.itemId || activeItems[0]?.id || '';
   const stockWarehouseId = stockForm.warehouseId || activeWarehouses[0]?.id || '';
+  const stockAdjustmentAvailableQty =
+    warehouseStock.find((row) => row.itemId === stockItemId && row.warehouseId === stockWarehouseId)?.quantity ?? 0;
   const transferItemId = stockTransferForm.itemId || stockItemId;
   const transferFromWarehouseId = stockTransferForm.fromWarehouseId || activeWarehouses[0]?.id || '';
   const transferToWarehouseId =
@@ -387,6 +506,13 @@ export default function Home() {
       ? 'Create or select a warehouse'
       : !stockForm.quantity
         ? 'Enter adjustment quantity'
+        : Number(stockForm.quantity) === 0
+          ? 'Adjustment quantity cannot be zero'
+          : Number(stockForm.quantity) < 0 && Math.abs(Number(stockForm.quantity)) > stockAdjustmentAvailableQty
+            ? `Insufficient stock. Available ${stockAdjustmentAvailableQty.toLocaleString('en-NP', {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2,
+              })}`
         : '';
   const stockTransferMissingReason = !transferItemId
     ? 'Create or select an inventory item'
@@ -442,6 +568,20 @@ export default function Home() {
   };
   const formatAmount = (value: string | number) =>
     Number(value).toLocaleString('en-NP', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const moduleDisableReason = (moduleKey: string) => {
+    if (moduleKey === 'accounting') {
+      const hasAccountingActivity =
+        journalRegister.length + salesInvoices.length + purchaseInvoices.length + receipts.length + payments.length > 0;
+      return hasAccountingActivity ? 'Cannot disable accounting while accounting transactions exist' : '';
+    }
+    if (moduleKey === 'inventory') {
+      return stockMovements.length > 0 ? 'Cannot disable inventory while stock movements exist' : '';
+    }
+    if (moduleKey === 'pos') {
+      return activePosTerminalCount > 0 ? 'Cannot disable POS while active terminals exist' : '';
+    }
+    return '';
+  };
 
   const moduleCards = useMemo(() => {
     if (!selectedTenant) {
@@ -884,6 +1024,10 @@ export default function Home() {
   async function createTenant(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!session) return;
+    if (tenantMissingReason) {
+      setError(tenantMissingReason);
+      return;
+    }
 
     setActionBusy('tenant-create');
     setError('');
@@ -892,12 +1036,12 @@ export default function Home() {
       const created = await apiRequest<Tenant>('/api/tenants', session.token, {
         method: 'POST',
         body: JSON.stringify({
-          name: tenantForm.name,
-          legalName: tenantForm.legalName || undefined,
-          panVatNumber: tenantForm.panVatNumber || undefined,
+          name: tenantName,
+          legalName: tenantLegalName || undefined,
+          panVatNumber: tenantPanVatNumber || undefined,
           defaultCalendar: tenantForm.defaultCalendar,
-          adminEmail: tenantForm.adminEmail,
-          adminName: tenantForm.adminName,
+          adminEmail: tenantAdminEmail,
+          adminName: tenantAdminName,
           adminPassword: tenantForm.adminPassword,
         }),
       });
@@ -936,9 +1080,9 @@ export default function Home() {
         method: 'POST',
         body: JSON.stringify({
           tenantId: selectedTenant.id,
-          name: branchForm.name,
-          code: branchForm.code,
-          address: branchForm.address || undefined,
+          name: branchName,
+          code: branchCode,
+          address: branchAddress || undefined,
         }),
       });
       setBranchForm({ name: '', code: '', address: '' });
@@ -1063,8 +1207,8 @@ export default function Home() {
         method: 'POST',
         body: JSON.stringify({
           tenantId: selectedTenant.id,
-          email: userForm.email,
-          fullName: userForm.fullName,
+          email: userEmail,
+          fullName: userFullName,
           password: userForm.password,
           roleId: userForm.roleId || undefined,
         }),
@@ -1132,6 +1276,10 @@ export default function Home() {
   async function createRole(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!session || !selectedTenant) return;
+    if (roleMissingReason) {
+      setError(roleMissingReason);
+      return;
+    }
 
     setActionBusy('role-create');
     setError('');
@@ -1141,8 +1289,8 @@ export default function Home() {
         method: 'POST',
         body: JSON.stringify({
           tenantId: selectedTenant.id,
-          name: roleForm.name,
-          description: roleForm.description || undefined,
+          name: roleName,
+          description: roleDescription || undefined,
           permissionKeys: roleForm.permissionKeys,
         }),
       });
@@ -1209,6 +1357,10 @@ export default function Home() {
   async function createAccount(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!session || !selectedTenant) return;
+    if (accountMissingReason) {
+      setError(accountMissingReason);
+      return;
+    }
 
     setActionBusy('account-create');
     setError('');
@@ -1218,8 +1370,8 @@ export default function Home() {
         method: 'POST',
         body: JSON.stringify({
           tenantId: selectedTenant.id,
-          code: accountForm.code,
-          name: accountForm.name,
+          code: accountCode,
+          name: accountName,
           type: accountForm.type,
         }),
       });
@@ -1255,6 +1407,10 @@ export default function Home() {
   async function createParty(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!session || !selectedTenant) return;
+    if (partyMissingReason) {
+      setError(partyMissingReason);
+      return;
+    }
 
     setActionBusy('party-create');
     setError('');
@@ -1264,11 +1420,11 @@ export default function Home() {
         method: 'POST',
         body: JSON.stringify({
           tenantId: selectedTenant.id,
-          name: partyForm.name,
-          panVatNo: partyForm.panVatNo || undefined,
-          address: partyForm.address || undefined,
-          phone: partyForm.phone || undefined,
-          email: partyForm.email || undefined,
+          name: partyName,
+          panVatNo: partyPanVatNo || undefined,
+          address: partyAddress || undefined,
+          phone: partyPhone || undefined,
+          email: partyEmail || undefined,
         }),
       });
       setPartyForm({ kind: partyForm.kind, name: '', panVatNo: '', address: '', phone: '', email: '' });
@@ -1284,6 +1440,10 @@ export default function Home() {
   async function createItem(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!session || !selectedTenant) return;
+    if (itemMissingReason) {
+      setError(itemMissingReason);
+      return;
+    }
 
     setActionBusy('item-create');
     setError('');
@@ -1293,9 +1453,9 @@ export default function Home() {
         method: 'POST',
         body: JSON.stringify({
           tenantId: selectedTenant.id,
-          sku: itemForm.sku,
-          name: itemForm.name,
-          unit: itemForm.unit,
+          sku: itemSku,
+          name: itemName,
+          unit: itemUnit,
           saleRate: Number(itemForm.saleRate),
           purchaseRate: Number(itemForm.purchaseRate),
           vatRate: Number(itemForm.vatRate),
@@ -1314,6 +1474,10 @@ export default function Home() {
   async function createWarehouse(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!session || !selectedTenant) return;
+    if (warehouseMissingReason) {
+      setError(warehouseMissingReason);
+      return;
+    }
 
     setActionBusy('warehouse-create');
     setError('');
@@ -1323,8 +1487,8 @@ export default function Home() {
         method: 'POST',
         body: JSON.stringify({
           tenantId: selectedTenant.id,
-          code: warehouseForm.code,
-          name: warehouseForm.name,
+          code: warehouseCode,
+          name: warehouseName,
         }),
       });
       setWarehouseForm({ code: '', name: '' });
@@ -1458,7 +1622,7 @@ export default function Home() {
       const shared = {
         tenantId: selectedTenant.id,
         fiscalYearId: selectedTenant.defaultFiscalYearId,
-        invoiceNo: invoiceForm.invoiceNo,
+        invoiceNo,
         dateAd: invoiceForm.dateAd,
         dateBs: invoiceForm.dateBs || undefined,
         warehouseId: invoiceWarehouseId,
@@ -1550,7 +1714,7 @@ export default function Home() {
             ? {
                 tenantId: selectedTenant.id,
                 fiscalYearId: selectedTenant.defaultFiscalYearId,
-                voucherNo: settlementForm.voucherNo,
+                voucherNo: settlementVoucherNo,
                 dateAd: settlementForm.dateAd,
                 dateBs: settlementForm.dateBs || undefined,
                 amount: Number(settlementForm.amount),
@@ -1561,7 +1725,7 @@ export default function Home() {
             : {
                 tenantId: selectedTenant.id,
                 fiscalYearId: selectedTenant.defaultFiscalYearId,
-                voucherNo: settlementForm.voucherNo,
+                voucherNo: settlementVoucherNo,
                 dateAd: settlementForm.dateAd,
                 dateBs: settlementForm.dateBs || undefined,
                 amount: Number(settlementForm.amount),
@@ -1599,7 +1763,7 @@ export default function Home() {
         body: JSON.stringify({
           tenantId: selectedTenant.id,
           fiscalYearId: selectedTenant.defaultFiscalYearId,
-          voucherNo: journalForm.voucherNo,
+          voucherNo: journalVoucherNo,
           dateAd: journalForm.dateAd,
           dateBs: journalForm.dateBs || undefined,
           narration: journalForm.narration || undefined,
@@ -2068,13 +2232,15 @@ export default function Home() {
             <div className="form-actions">
               <button
                 className="primary-button"
-                disabled={!selectedTenant || !roleForm.permissionKeys.length || actionBusy === 'role-create'}
+                disabled={Boolean(roleMissingReason) || actionBusy === 'role-create'}
+                title={roleMissingReason || 'Create role'}
                 type="submit"
               >
                 {actionBusy === 'role-create' ? 'Creating...' : 'Create Role'}
               </button>
             </div>
           </form>
+          {roleMissingReason ? <p className="muted form-help">{roleMissingReason}</p> : null}
 
           <form className="form-grid form-grid-password" onSubmit={resetUserPassword}>
             <label>
@@ -2237,11 +2403,17 @@ export default function Home() {
               />
             </label>
             <div className="form-actions">
-              <button className="primary-button" disabled={actionBusy === 'tenant-create'} type="submit">
+              <button
+                className="primary-button"
+                disabled={Boolean(tenantMissingReason) || actionBusy === 'tenant-create'}
+                title={tenantMissingReason || 'Create company'}
+                type="submit"
+              >
                 {actionBusy === 'tenant-create' ? 'Creating...' : 'Create Company'}
               </button>
             </div>
           </form>
+          {tenantMissingReason ? <p className="muted form-help">{tenantMissingReason}</p> : null}
         </section>
 
         <section className="section-block">
@@ -2434,9 +2606,13 @@ export default function Home() {
                 </div>
                 <button
                   className={module.enabled ? 'toggle-button active' : 'toggle-button'}
-                  disabled={!selectedTenant || actionBusy === `module-${module.key}`}
+                  disabled={
+                    !selectedTenant ||
+                    actionBusy === `module-${module.key}` ||
+                    (module.enabled && Boolean(moduleDisableReason(module.key)))
+                  }
                   onClick={() => toggleTenantModule(module.key, !module.enabled)}
-                  title={module.enabled ? 'Disable module' : 'Enable module'}
+                  title={module.enabled ? moduleDisableReason(module.key) || 'Disable module' : 'Enable module'}
                 >
                   {module.enabled ? 'On' : 'Off'}
                 </button>
@@ -2486,13 +2662,15 @@ export default function Home() {
             <div className="form-actions">
               <button
                 className="primary-button"
-                disabled={!selectedTenant || actionBusy === 'account-create'}
+                disabled={Boolean(accountMissingReason) || actionBusy === 'account-create'}
+                title={accountMissingReason || 'Create account'}
                 type="submit"
               >
                 {actionBusy === 'account-create' ? 'Creating...' : 'Create Account'}
               </button>
             </div>
           </form>
+          {accountMissingReason ? <p className="muted form-help">{accountMissingReason}</p> : null}
 
           <table className="table subtable">
             <thead>
@@ -2587,11 +2765,17 @@ export default function Home() {
               />
             </label>
             <div className="form-actions">
-              <button className="primary-button" disabled={!selectedTenant || actionBusy === 'party-create'} type="submit">
+              <button
+                className="primary-button"
+                disabled={Boolean(partyMissingReason) || actionBusy === 'party-create'}
+                title={partyMissingReason || 'Create party'}
+                type="submit"
+              >
                 {actionBusy === 'party-create' ? 'Creating...' : 'Create Party'}
               </button>
             </div>
           </form>
+          {partyMissingReason ? <p className="muted form-help">{partyMissingReason}</p> : null}
 
           <table className="table subtable">
             <thead>
@@ -3561,11 +3745,17 @@ export default function Home() {
               />
             </label>
             <div className="form-actions">
-              <button className="primary-button" disabled={!selectedTenant || actionBusy === 'item-create'} type="submit">
+              <button
+                className="primary-button"
+                disabled={Boolean(itemMissingReason) || actionBusy === 'item-create'}
+                title={itemMissingReason || 'Create item'}
+                type="submit"
+              >
                 {actionBusy === 'item-create' ? 'Creating...' : 'Create Item'}
               </button>
             </div>
           </form>
+          {itemMissingReason ? <p className="muted form-help">{itemMissingReason}</p> : null}
 
           <form className="form-grid form-grid-warehouse" onSubmit={createWarehouse}>
             <label>
@@ -3587,13 +3777,15 @@ export default function Home() {
             <div className="form-actions">
               <button
                 className="primary-button"
-                disabled={!selectedTenant || actionBusy === 'warehouse-create'}
+                disabled={Boolean(warehouseMissingReason) || actionBusy === 'warehouse-create'}
+                title={warehouseMissingReason || 'Create warehouse'}
                 type="submit"
               >
                 {actionBusy === 'warehouse-create' ? 'Creating...' : 'Create Warehouse'}
               </button>
             </div>
           </form>
+          {warehouseMissingReason ? <p className="muted form-help">{warehouseMissingReason}</p> : null}
 
           <form className="form-grid form-grid-stock" noValidate onSubmit={createStockAdjustment}>
             <label>
