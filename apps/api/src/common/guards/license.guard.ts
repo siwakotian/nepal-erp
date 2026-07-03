@@ -4,6 +4,8 @@ import { LicenseStatusService } from '../services/license-status.service';
 import { PrismaService } from '../../database/prisma.service';
 import { RequestUser } from '../types/request-user';
 
+const usableLicenseStatuses: LicenseStatus[] = [LicenseStatus.ACTIVE, LicenseStatus.GRACE];
+
 @Injectable()
 export class LicenseGuard implements CanActivate {
   constructor(
@@ -19,7 +21,7 @@ export class LicenseGuard implements CanActivate {
     const license = await this.prisma.tenantLicense.findFirst({
       where: {
         tenantId: user.tenantId,
-        status: { in: [LicenseStatus.ACTIVE, LicenseStatus.GRACE] },
+        status: { in: usableLicenseStatuses },
       },
       include: { plan: true },
       orderBy: { expiresAt: 'desc' },
@@ -27,7 +29,7 @@ export class LicenseGuard implements CanActivate {
     if (!license) throw new ForbiddenException('Active license required');
 
     const refreshed = await this.licenseStatus.refreshLicense(license);
-    if ([LicenseStatus.ACTIVE, LicenseStatus.GRACE].includes(refreshed.status)) return true;
+    if (usableLicenseStatuses.includes(refreshed.status)) return true;
     throw new ForbiddenException('License expired');
   }
 }
