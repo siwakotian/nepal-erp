@@ -36,6 +36,9 @@ export class CreateSalesInvoiceDto {
   dateBs?: string;
 
   @IsString()
+  warehouseId!: string;
+
+  @IsString()
   receivableAccountId!: string;
 
   @IsString()

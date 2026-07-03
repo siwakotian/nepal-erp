@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma, StockMovementType } from '@prisma/client';
 import { AuditLogService } from '../audit/audit-log.service';
 import { PrismaService } from '../../database/prisma.service';
 import { CreateAccountDto } from './dto/create-account.dto';
@@ -197,6 +197,18 @@ export class AccountingService {
           },
         },
       });
+      await tx.stockMovement.createMany({
+        data: dto.items.map((item) => ({
+          tenantId: dto.tenantId,
+          itemId: item.itemId,
+          warehouseId: dto.warehouseId,
+          type: StockMovementType.SALE,
+          quantity: new Prisma.Decimal(-item.quantity),
+          dateAd: new Date(dto.dateAd),
+          dateBs: dto.dateBs,
+          reference: `SI-${dto.invoiceNo}`,
+        })),
+      });
       return created;
     });
 
@@ -274,6 +286,18 @@ export class AccountingService {
           },
         },
       });
+      await tx.stockMovement.createMany({
+        data: dto.items.map((item) => ({
+          tenantId: dto.tenantId,
+          itemId: item.itemId,
+          warehouseId: dto.warehouseId,
+          type: StockMovementType.PURCHASE,
+          quantity: new Prisma.Decimal(item.quantity),
+          dateAd: new Date(dto.dateAd),
+          dateBs: dto.dateBs,
+          reference: `PI-${dto.invoiceNo}`,
+        })),
+      });
       return created;
     });
 
@@ -321,6 +345,23 @@ export class AccountingService {
               })),
             },
           },
+        });
+      }
+      const originalStockMovements = await tx.stockMovement.findMany({
+        where: { tenantId: invoice.tenantId, reference: `SI-${invoice.invoiceNo}` },
+      });
+      if (originalStockMovements.length > 0) {
+        await tx.stockMovement.createMany({
+          data: originalStockMovements.map((movement) => ({
+            tenantId: movement.tenantId,
+            itemId: movement.itemId,
+            warehouseId: movement.warehouseId,
+            type: StockMovementType.ADJUSTMENT,
+            quantity: new Prisma.Decimal(movement.quantity).negated(),
+            dateAd: new Date(),
+            dateBs: movement.dateBs,
+            reference: `CN-SI-${invoice.invoiceNo}`,
+          })),
         });
       }
       return updated;
@@ -371,6 +412,23 @@ export class AccountingService {
               })),
             },
           },
+        });
+      }
+      const originalStockMovements = await tx.stockMovement.findMany({
+        where: { tenantId: invoice.tenantId, reference: `PI-${invoice.invoiceNo}` },
+      });
+      if (originalStockMovements.length > 0) {
+        await tx.stockMovement.createMany({
+          data: originalStockMovements.map((movement) => ({
+            tenantId: movement.tenantId,
+            itemId: movement.itemId,
+            warehouseId: movement.warehouseId,
+            type: StockMovementType.ADJUSTMENT,
+            quantity: new Prisma.Decimal(movement.quantity).negated(),
+            dateAd: new Date(),
+            dateBs: movement.dateBs,
+            reference: `CN-PI-${invoice.invoiceNo}`,
+          })),
         });
       }
       return updated;
@@ -547,6 +605,57 @@ export class AccountingService {
             : null,
       })),
     }));
+  }
+
+  async cashBook(tenantId: string, fiscalYearId?: string) {
+    const cashAccounts = await this.prisma.chartOfAccount.findMany({
+      where: {
+        tenantId,
+        type: 'ASSET',
+        active: true,
+        OR: [{ name: { contains: 'cash', mode: 'insensitive' } }, { name: { contains: 'bank', mode: 'insensitive' } }],
+      },
+      orderBy: [{ code: 'asc' }],
+    });
+    const cashAccountIds = cashAccounts.map((account) => account.id);
+    if (cashAccountIds.length === 0) return [];
+
+    const lines = await this.prisma.journalEntryLine.findMany({
+      where: {
+        tenantId,
+        OR: [{ debitAccountId: { in: cashAccountIds } }, { creditAccountId: { in: cashAccountIds } }],
+        ...(fiscalYearId ? { journalEntry: { fiscalYearId } } : {}),
+      },
+      include: {
+        journalEntry: true,
+        debitAccount: true,
+        creditAccount: true,
+      },
+      orderBy: [{ journalEntry: { dateAd: 'asc' } }, { id: 'asc' }],
+    });
+
+    let balance = 0;
+    return lines.map((line) => {
+      const isDebitCash = line.debitAccountId ? cashAccountIds.includes(line.debitAccountId) : false;
+      const account = isDebitCash ? line.debitAccount : line.creditAccount;
+      const receipt = isDebitCash ? Number(line.debit) : 0;
+      const payment = isDebitCash ? 0 : Number(line.credit);
+      balance += receipt - payment;
+
+      return {
+        id: line.id,
+        journalEntryId: line.journalEntryId,
+        voucherNo: line.journalEntry.voucherNo,
+        dateAd: line.journalEntry.dateAd,
+        dateBs: line.journalEntry.dateBs,
+        source: line.journalEntry.source,
+        narration: line.journalEntry.narration,
+        account: account ? { id: account.id, code: account.code, name: account.name } : null,
+        receipt,
+        payment,
+        balance,
+      };
+    });
   }
 
   salesInvoices(tenantId: string) {

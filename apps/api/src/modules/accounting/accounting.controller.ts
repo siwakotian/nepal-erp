@@ -69,6 +69,12 @@ export class AccountingController {
     return this.accounting.journalRegister(tenantId, fiscalYearId);
   }
 
+  @Get('cash-book')
+  @Permissions('accounting.reports.read')
+  cashBook(@Query('tenantId') tenantId: string, @Query('fiscalYearId') fiscalYearId?: string) {
+    return this.accounting.cashBook(tenantId, fiscalYearId);
+  }
+
   @Post('sales-invoices')
   @Permissions('accounting.sales.create')
   createSalesInvoice(@Body() dto: CreateSalesInvoiceDto, @CurrentUser() user: RequestUser) {

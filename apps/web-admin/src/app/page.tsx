@@ -7,6 +7,7 @@ import {
   apiBaseUrl,
   apiRequest,
   AuditLogEntry,
+  CashBookLine,
   ChartAccount,
   FinancialStatements,
   FiscalYear,
@@ -23,11 +24,13 @@ import {
   SalesInvoice,
   SettlementVoucher,
   StockMovement,
+  StockValuationRow,
   Tenant,
   TenantUser,
   TrialBalanceRow,
   VatBookRow,
   Warehouse,
+  WarehouseStockRow,
 } from '../lib/api';
 import { formatDualDate } from '../lib/calendar';
 
@@ -67,6 +70,7 @@ export default function Home() {
   const [financialStatements, setFinancialStatements] = useState<FinancialStatements | null>(null);
   const [generalLedger, setGeneralLedger] = useState<GeneralLedgerLine[]>([]);
   const [journalRegister, setJournalRegister] = useState<JournalRegisterEntry[]>([]);
+  const [cashBook, setCashBook] = useState<CashBookLine[]>([]);
   const [tenantUsers, setTenantUsers] = useState<TenantUser[]>([]);
   const [roles, setRoles] = useState<Role[]>([]);
   const [permissions, setPermissions] = useState<Permission[]>([]);
@@ -74,6 +78,8 @@ export default function Home() {
   const [items, setItems] = useState<InventoryItem[]>([]);
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [stockMovements, setStockMovements] = useState<StockMovement[]>([]);
+  const [stockValuation, setStockValuation] = useState<StockValuationRow[]>([]);
+  const [warehouseStock, setWarehouseStock] = useState<WarehouseStockRow[]>([]);
   const [selectedTenantId, setSelectedTenantId] = useState('');
   const today = '2026-07-02';
   const nextYear = '2027-07-02';
@@ -159,6 +165,7 @@ export default function Home() {
     dateBs: '',
     partyId: '',
     itemId: '',
+    warehouseId: '',
     quantity: '1',
     rate: '',
     vatRate: '13',
@@ -212,6 +219,7 @@ export default function Home() {
   const invoicePartyId = invoiceForm.partyId || selectedInvoiceParty || '';
   const invoiceItemId = invoiceForm.itemId || items[0]?.id || '';
   const selectedInvoiceItem = items.find((item) => item.id === invoiceItemId);
+  const invoiceWarehouseId = invoiceForm.warehouseId || warehouses[0]?.id || '';
   const invoiceRate =
     invoiceForm.rate ||
     (invoiceForm.kind === 'sales' ? selectedInvoiceItem?.saleRate ?? '' : selectedInvoiceItem?.purchaseRate ?? '');
@@ -243,21 +251,23 @@ export default function Home() {
           : 'Create or select a vendor'
         : !invoiceItemId
           ? 'Create or select an inventory item'
-          : !invoiceRate
-            ? 'Enter invoice rate'
-            : invoiceForm.kind === 'sales' && !receivableAccountId
-              ? 'Select receivable account'
-              : invoiceForm.kind === 'sales' && !salesAccountId
-                ? 'Select sales account'
-                : invoiceForm.kind === 'sales' && !vatPayableAccountId
-                  ? 'Select VAT payable account'
-                  : invoiceForm.kind === 'purchase' && !payableAccountId
-                    ? 'Select payable account'
-                    : invoiceForm.kind === 'purchase' && !purchaseAccountId
-                      ? 'Select purchase account'
-                      : invoiceForm.kind === 'purchase' && !vatReceivableAccountId
-                        ? 'Select VAT receivable account'
-                        : '';
+          : !invoiceWarehouseId
+            ? 'Create or select a warehouse'
+            : !invoiceRate
+              ? 'Enter invoice rate'
+              : invoiceForm.kind === 'sales' && !receivableAccountId
+                ? 'Select receivable account'
+                : invoiceForm.kind === 'sales' && !salesAccountId
+                  ? 'Select sales account'
+                  : invoiceForm.kind === 'sales' && !vatPayableAccountId
+                    ? 'Select VAT payable account'
+                    : invoiceForm.kind === 'purchase' && !payableAccountId
+                      ? 'Select payable account'
+                      : invoiceForm.kind === 'purchase' && !purchaseAccountId
+                        ? 'Select purchase account'
+                        : invoiceForm.kind === 'purchase' && !vatReceivableAccountId
+                          ? 'Select VAT receivable account'
+                          : '';
   const settlementMissingReason = !selectedTenant?.defaultFiscalYearId
     ? 'Default fiscal year missing'
     : !settlementForm.voucherNo
@@ -299,6 +309,7 @@ export default function Home() {
     next.set(movement.itemId, (next.get(movement.itemId) ?? 0) + Number(movement.quantity));
     return next;
   }, new Map<string, number>());
+  const stockValuationTotal = stockValuation.reduce((sum, row) => sum + row.value, 0);
   const salesVatTotals = salesVatBook.reduce(
     (total, row) => ({
       taxableAmount: total.taxableAmount + row.taxableAmount,
@@ -319,6 +330,8 @@ export default function Home() {
   const trialCreditTotal = trialBalance.reduce((sum, row) => sum + row.credit, 0);
   const ledgerDebitTotal = generalLedger.reduce((sum, line) => sum + line.debit, 0);
   const ledgerCreditTotal = generalLedger.reduce((sum, line) => sum + line.credit, 0);
+  const cashBookReceiptTotal = cashBook.reduce((sum, line) => sum + line.receipt, 0);
+  const cashBookPaymentTotal = cashBook.reduce((sum, line) => sum + line.payment, 0);
   const statementTotals = financialStatements ?? {
     profitAndLoss: { rows: [], totals: { income: 0, expense: 0, netProfit: 0 } },
     balanceSheet: {
@@ -380,8 +393,11 @@ export default function Home() {
         setFinancialStatements(null);
         setGeneralLedger([]);
         setJournalRegister([]);
+        setCashBook([]);
         setLedgerAccountId('');
         setStockMovements([]);
+        setStockValuation([]);
+        setWarehouseStock([]);
         setTenantUsers([]);
         setRoles([]);
         setPermissions([]);
@@ -425,17 +441,23 @@ export default function Home() {
       setItems([]);
       setWarehouses([]);
       setStockMovements([]);
+      setStockValuation([]);
+      setWarehouseStock([]);
       return;
     }
     try {
-      const [nextItems, nextWarehouses, nextStockMovements] = await Promise.all([
+      const [nextItems, nextWarehouses, nextStockMovements, nextStockValuation, nextWarehouseStock] = await Promise.all([
         apiRequest<InventoryItem[]>(`/api/inventory/items?tenantId=${encodeURIComponent(tenantId)}`, token),
         apiRequest<Warehouse[]>(`/api/inventory/warehouses?tenantId=${encodeURIComponent(tenantId)}`, token),
         apiRequest<StockMovement[]>(`/api/inventory/stock-ledger?tenantId=${encodeURIComponent(tenantId)}`, token),
+        apiRequest<StockValuationRow[]>(`/api/inventory/stock-valuation?tenantId=${encodeURIComponent(tenantId)}`, token),
+        apiRequest<WarehouseStockRow[]>(`/api/inventory/warehouse-stock?tenantId=${encodeURIComponent(tenantId)}`, token),
       ]);
       setItems(nextItems);
       setWarehouses(nextWarehouses);
       setStockMovements(nextStockMovements);
+      setStockValuation(nextStockValuation);
+      setWarehouseStock(nextWarehouseStock);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load inventory setup');
     }
@@ -507,6 +529,7 @@ export default function Home() {
       setFinancialStatements(null);
       setGeneralLedger([]);
       setJournalRegister([]);
+      setCashBook([]);
       return;
     }
     try {
@@ -516,6 +539,7 @@ export default function Home() {
         nextTrialBalance,
         nextFinancialStatements,
         nextJournalRegister,
+        nextCashBook,
         nextSalesVatBook,
         nextPurchaseVatBook,
         nextAuditLogs,
@@ -546,6 +570,14 @@ export default function Home() {
               token,
             )
           : Promise.resolve([]),
+        fiscalYearId
+          ? apiRequest<CashBookLine[]>(
+              `/api/accounting/cash-book?tenantId=${encodeURIComponent(tenantId)}&fiscalYearId=${encodeURIComponent(
+                fiscalYearId,
+              )}`,
+              token,
+            )
+          : Promise.resolve([]),
         apiRequest<VatBookRow[]>(`/api/accounting/vat-book/sales?tenantId=${encodeURIComponent(tenantId)}`, token),
         apiRequest<VatBookRow[]>(`/api/accounting/vat-book/purchases?tenantId=${encodeURIComponent(tenantId)}`, token),
         apiRequest<AuditLogEntry[]>(`/api/audit/logs?tenantId=${encodeURIComponent(tenantId)}`, token),
@@ -564,6 +596,7 @@ export default function Home() {
       setTrialBalance(nextTrialBalance);
       setFinancialStatements(nextFinancialStatements);
       setJournalRegister(nextJournalRegister);
+      setCashBook(nextCashBook);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load reports');
     }
@@ -665,10 +698,13 @@ export default function Home() {
     setFinancialStatements(null);
     setGeneralLedger([]);
     setJournalRegister([]);
+    setCashBook([]);
     setLedgerAccountId('');
     setItems([]);
     setWarehouses([]);
     setStockMovements([]);
+    setStockValuation([]);
+    setWarehouseStock([]);
     setTenantUsers([]);
     setRoles([]);
     setPermissions([]);
@@ -1130,6 +1166,7 @@ export default function Home() {
         invoiceNo: invoiceForm.invoiceNo,
         dateAd: invoiceForm.dateAd,
         dateBs: invoiceForm.dateBs || undefined,
+        warehouseId: invoiceWarehouseId,
         items: [
           {
             itemId: invoiceItemId,
@@ -1163,6 +1200,7 @@ export default function Home() {
 
       setInvoiceForm((current) => ({ ...current, invoiceNo: '', quantity: '1' }));
       await loadReports(session.token, selectedTenant.id, selectedTenant.defaultFiscalYearId);
+      await loadInventory(session.token, selectedTenant.id);
       setNotice(invoiceForm.kind === 'sales' ? 'Sales invoice posted' : 'Purchase invoice posted');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to post invoice');
@@ -1181,6 +1219,7 @@ export default function Home() {
         method: 'PATCH',
       });
       await loadReports(session.token, selectedTenant.id, selectedTenant.defaultFiscalYearId);
+      await loadInventory(session.token, selectedTenant.id);
       setNotice(kind === 'sales' ? 'Sales invoice cancelled' : 'Purchase invoice cancelled');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to cancel invoice');
@@ -2283,6 +2322,21 @@ export default function Home() {
               </select>
             </label>
             <label>
+              Warehouse
+              <select
+                required
+                value={invoiceWarehouseId}
+                onChange={(event) => setInvoiceForm({ ...invoiceForm, warehouseId: event.target.value })}
+              >
+                <option value="">Select</option>
+                {warehouses.map((warehouse) => (
+                  <option key={warehouse.id} value={warehouse.id}>
+                    {warehouse.code} - {warehouse.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
               Qty
               <input
                 required
@@ -2634,6 +2688,42 @@ export default function Home() {
                   </td>
                 </tr>
               ))}
+            </tbody>
+          </table>
+
+          <table className="table subtable">
+            <thead>
+              <tr>
+                <th>Cash/Bank Book</th>
+                <th>Date</th>
+                <th>Source</th>
+                <th>Account</th>
+                <th>Receipt</th>
+                <th>Payment</th>
+                <th>Balance</th>
+              </tr>
+            </thead>
+            <tbody>
+              {cashBook.slice(-12).map((line) => (
+                <tr key={line.id}>
+                  <td>{line.voucherNo}</td>
+                  <td>{line.dateAd.slice(0, 10)}</td>
+                  <td>{line.source}</td>
+                  <td>{line.account ? `${line.account.code} - ${line.account.name}` : '-'}</td>
+                  <td>{formatAmount(line.receipt)}</td>
+                  <td>{formatAmount(line.payment)}</td>
+                  <td>{formatAmount(line.balance)}</td>
+                </tr>
+              ))}
+              <tr>
+                <td>Total</td>
+                <td>-</td>
+                <td>-</td>
+                <td>-</td>
+                <td>{formatAmount(cashBookReceiptTotal)}</td>
+                <td>{formatAmount(cashBookPaymentTotal)}</td>
+                <td>{formatAmount(cashBookReceiptTotal - cashBookPaymentTotal)}</td>
+              </tr>
             </tbody>
           </table>
 
@@ -3194,6 +3284,64 @@ export default function Home() {
                   <td>{item.saleRate}</td>
                   <td>{item.purchaseRate}</td>
                   <td>{item.vatRate}%</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+
+          <table className="table subtable">
+            <thead>
+              <tr>
+                <th>Stock Valuation</th>
+                <th>Item</th>
+                <th>Unit</th>
+                <th>Qty</th>
+                <th>Purchase Rate</th>
+                <th>Value</th>
+              </tr>
+            </thead>
+            <tbody>
+              {stockValuation.map((row) => (
+                <tr key={row.itemId}>
+                  <td>{row.sku}</td>
+                  <td>{row.name}</td>
+                  <td>{row.unit}</td>
+                  <td>{formatAmount(row.quantity)}</td>
+                  <td>{formatAmount(row.purchaseRate)}</td>
+                  <td>{formatAmount(row.value)}</td>
+                </tr>
+              ))}
+              <tr>
+                <td>Total</td>
+                <td>-</td>
+                <td>-</td>
+                <td>-</td>
+                <td>-</td>
+                <td>{formatAmount(stockValuationTotal)}</td>
+              </tr>
+            </tbody>
+          </table>
+
+          <table className="table subtable">
+            <thead>
+              <tr>
+                <th>Warehouse Stock</th>
+                <th>Warehouse</th>
+                <th>Item</th>
+                <th>Unit</th>
+                <th>Qty</th>
+              </tr>
+            </thead>
+            <tbody>
+              {warehouseStock.map((row) => (
+                <tr key={`${row.warehouseId}-${row.itemId}`}>
+                  <td>{row.warehouseCode}</td>
+                  <td>{row.warehouseName}</td>
+                  <td>
+                    {row.sku} - {row.itemName}
+                  </td>
+                  <td>{row.unit}</td>
+                  <td>{formatAmount(row.quantity)}</td>
                 </tr>
               ))}
             </tbody>

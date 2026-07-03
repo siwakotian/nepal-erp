@@ -216,6 +216,20 @@ export interface JournalRegisterEntry {
   }>;
 }
 
+export interface CashBookLine {
+  id: string;
+  journalEntryId: string;
+  voucherNo: string;
+  dateAd: string;
+  dateBs?: string | null;
+  source: string;
+  narration?: string | null;
+  account?: { id: string; code: string; name: string } | null;
+  receipt: number;
+  payment: number;
+  balance: number;
+}
+
 export interface SettlementVoucher {
   id: string;
   voucherNo: string;
@@ -250,6 +264,27 @@ export interface StockMovement {
   dateBs?: string | null;
   item: InventoryItem;
   warehouse: Warehouse;
+}
+
+export interface StockValuationRow {
+  itemId: string;
+  sku: string;
+  name: string;
+  unit: string;
+  quantity: number;
+  purchaseRate: number;
+  value: number;
+}
+
+export interface WarehouseStockRow {
+  itemId: string;
+  sku: string;
+  itemName: string;
+  unit: string;
+  warehouseId: string;
+  warehouseCode: string;
+  warehouseName: string;
+  quantity: number;
 }
 
 export interface Role {

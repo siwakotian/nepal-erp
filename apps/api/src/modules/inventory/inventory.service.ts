@@ -86,4 +86,68 @@ export class InventoryService {
       take: 100,
     });
   }
+
+  async stockValuation(tenantId: string) {
+    const [items, movements] = await Promise.all([
+      this.prisma.item.findMany({ where: { tenantId, active: true }, orderBy: [{ sku: 'asc' }] }),
+      this.prisma.stockMovement.findMany({ where: { tenantId }, select: { itemId: true, quantity: true } }),
+    ]);
+    const quantities = new Map<string, number>();
+    for (const movement of movements) {
+      quantities.set(movement.itemId, (quantities.get(movement.itemId) ?? 0) + Number(movement.quantity));
+    }
+
+    return items.map((item) => {
+      const quantity = quantities.get(item.id) ?? 0;
+      const purchaseRate = Number(item.purchaseRate);
+      return {
+        itemId: item.id,
+        sku: item.sku,
+        name: item.name,
+        unit: item.unit,
+        quantity,
+        purchaseRate,
+        value: quantity * purchaseRate,
+      };
+    });
+  }
+
+  async warehouseStock(tenantId: string) {
+    const movements = await this.prisma.stockMovement.findMany({
+      where: { tenantId },
+      include: { item: true, warehouse: true },
+      orderBy: [{ warehouse: { code: 'asc' } }, { item: { sku: 'asc' } }],
+    });
+    const balances = new Map<
+      string,
+      {
+        itemId: string;
+        sku: string;
+        itemName: string;
+        unit: string;
+        warehouseId: string;
+        warehouseCode: string;
+        warehouseName: string;
+        quantity: number;
+      }
+    >();
+
+    for (const movement of movements) {
+      const key = `${movement.warehouseId}:${movement.itemId}`;
+      const current = balances.get(key) ?? {
+        itemId: movement.itemId,
+        sku: movement.item.sku,
+        itemName: movement.item.name,
+        unit: movement.item.unit,
+        warehouseId: movement.warehouseId,
+        warehouseCode: movement.warehouse.code,
+        warehouseName: movement.warehouse.name,
+        quantity: 0,
+      };
+      current.quantity += Number(movement.quantity);
+      balances.set(key, current);
+    }
+
+    return Array.from(balances.values()).filter((row) => row.quantity !== 0);
+  }
 }

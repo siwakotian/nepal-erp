@@ -23,6 +23,9 @@ export class CreatePurchaseInvoiceDto {
   dateBs?: string;
 
   @IsString()
+  warehouseId!: string;
+
+  @IsString()
   payableAccountId!: string;
 
   @IsString()

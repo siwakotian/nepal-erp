@@ -53,4 +53,16 @@ export class InventoryController {
   stockLedger(@Query('tenantId') tenantId: string, @Query('itemId') itemId?: string) {
     return this.inventory.stockLedger(tenantId, itemId);
   }
+
+  @Get('stock-valuation')
+  @Permissions('inventory.reports.read')
+  stockValuation(@Query('tenantId') tenantId: string) {
+    return this.inventory.stockValuation(tenantId);
+  }
+
+  @Get('warehouse-stock')
+  @Permissions('inventory.reports.read')
+  warehouseStock(@Query('tenantId') tenantId: string) {
+    return this.inventory.warehouseStock(tenantId);
+  }
 }
