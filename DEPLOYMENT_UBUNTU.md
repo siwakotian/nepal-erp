@@ -279,6 +279,8 @@ The Developer Panel includes live controls for:
 - creating custom roles with selected permissions
 - activating/deactivating users and resetting passwords
 - creating company branches within license limits
+- creating fiscal years and setting the default posting year
+- cancelling sales and purchase invoices with reversal journals
 - creating and reviewing inventory items and warehouses
 - posting stock adjustments and reviewing stock ledger balances
 - provisioning new companies with starter fiscal year, ledgers, parties, warehouse, and demo item

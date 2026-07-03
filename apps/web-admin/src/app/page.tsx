@@ -8,6 +8,7 @@ import {
   apiRequest,
   AuditLogEntry,
   ChartAccount,
+  FiscalYear,
   InventoryItem,
   LicensePlan,
   LoginResponse,
@@ -63,6 +64,7 @@ export default function Home() {
   const [tenantUsers, setTenantUsers] = useState<TenantUser[]>([]);
   const [roles, setRoles] = useState<Role[]>([]);
   const [permissions, setPermissions] = useState<Permission[]>([]);
+  const [fiscalYears, setFiscalYears] = useState<FiscalYear[]>([]);
   const [items, setItems] = useState<InventoryItem[]>([]);
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [stockMovements, setStockMovements] = useState<StockMovement[]>([]);
@@ -82,6 +84,13 @@ export default function Home() {
     name: '',
     code: '',
     address: '',
+  });
+  const [fiscalYearForm, setFiscalYearForm] = useState({
+    label: '2083/84',
+    startAd: '2026-07-17',
+    endAd: '2027-07-16',
+    startBs: '2083-04-01',
+    endBs: '2084-03-31',
   });
   const [userForm, setUserForm] = useState({
     email: '',
@@ -330,6 +339,7 @@ export default function Home() {
         setTenantUsers([]);
         setRoles([]);
         setPermissions([]);
+        setFiscalYears([]);
         setSelectedTenantId('');
         setError('Session expired. Please sign in again.');
         return;
@@ -421,6 +431,19 @@ export default function Home() {
     }
   }, []);
 
+  const loadFiscalYears = useCallback(async (token: string, tenantId: string) => {
+    if (!tenantId) {
+      setFiscalYears([]);
+      return;
+    }
+    try {
+      const nextFiscalYears = await apiRequest<FiscalYear[]>(`/api/tenants/${tenantId}/fiscal-years`, token);
+      setFiscalYears(nextFiscalYears);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to load fiscal years');
+    }
+  }, []);
+
   const loadReports = useCallback(async (token: string, tenantId: string, fiscalYearId?: string | null) => {
     if (!tenantId) {
       setSalesInvoices([]);
@@ -486,6 +509,10 @@ export default function Home() {
   }, [loadAccessControl, selectedTenant?.id, session]);
 
   useEffect(() => {
+    if (session && selectedTenant?.id) void loadFiscalYears(session.token, selectedTenant.id);
+  }, [loadFiscalYears, selectedTenant?.id, session]);
+
+  useEffect(() => {
     if (session && selectedTenant?.id) void loadInventory(session.token, selectedTenant.id);
   }, [loadInventory, selectedTenant?.id, session]);
 
@@ -539,6 +566,7 @@ export default function Home() {
     setTenantUsers([]);
     setRoles([]);
     setPermissions([]);
+    setFiscalYears([]);
     setSelectedTenantId('');
   }
 
@@ -645,6 +673,55 @@ export default function Home() {
       setNotice('Branch created');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to create branch');
+    } finally {
+      setActionBusy('');
+    }
+  }
+
+  async function createFiscalYear(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!session || !selectedTenant) return;
+
+    setActionBusy('fiscal-year-create');
+    setError('');
+    setNotice('');
+    try {
+      await apiRequest('/api/tenants/fiscal-years', session.token, {
+        method: 'POST',
+        body: JSON.stringify({
+          tenantId: selectedTenant.id,
+          label: fiscalYearForm.label,
+          startAd: fiscalYearForm.startAd,
+          endAd: fiscalYearForm.endAd,
+          startBs: fiscalYearForm.startBs,
+          endBs: fiscalYearForm.endBs,
+        }),
+      });
+      await loadFiscalYears(session.token, selectedTenant.id);
+      await loadReports(session.token, selectedTenant.id, selectedTenant.defaultFiscalYearId);
+      setNotice('Fiscal year created');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to create fiscal year');
+    } finally {
+      setActionBusy('');
+    }
+  }
+
+  async function setDefaultFiscalYear(fiscalYearId: string) {
+    if (!session || !selectedTenant) return;
+    setActionBusy(`fiscal-year-${fiscalYearId}`);
+    setError('');
+    setNotice('');
+    try {
+      await apiRequest(`/api/tenants/${selectedTenant.id}/fiscal-years/${fiscalYearId}/default`, session.token, {
+        method: 'PATCH',
+      });
+      await loadDashboard(session.token);
+      await loadFiscalYears(session.token, selectedTenant.id);
+      await loadReports(session.token, selectedTenant.id, fiscalYearId);
+      setNotice('Default fiscal year updated');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to set fiscal year');
     } finally {
       setActionBusy('');
     }
@@ -988,6 +1065,24 @@ export default function Home() {
     }
   }
 
+  async function cancelInvoice(kind: 'sales' | 'purchase', invoiceId: string) {
+    if (!session || !selectedTenant) return;
+    setActionBusy(`invoice-cancel-${invoiceId}`);
+    setError('');
+    setNotice('');
+    try {
+      await apiRequest(`/api/accounting/${kind === 'sales' ? 'sales-invoices' : 'purchase-invoices'}/${invoiceId}/cancel`, session.token, {
+        method: 'PATCH',
+      });
+      await loadReports(session.token, selectedTenant.id, selectedTenant.defaultFiscalYearId);
+      setNotice(kind === 'sales' ? 'Sales invoice cancelled' : 'Purchase invoice cancelled');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to cancel invoice');
+    } finally {
+      setActionBusy('');
+    }
+  }
+
   async function createSettlement(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!session || !selectedTenant) return;
@@ -1247,6 +1342,108 @@ export default function Home() {
                   <td>{branch.address ?? '-'}</td>
                   <td>
                     <span className={branch.active ? 'badge badge-ok' : 'badge'}>{branch.active ? 'ACTIVE' : 'INACTIVE'}</span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+
+        <section className="section-block">
+          <div className="section-heading">
+            <div>
+              <h2>Fiscal Year</h2>
+              <p className="muted">Create fiscal years and choose the default year for posting and reports.</p>
+            </div>
+          </div>
+
+          <form className="form-grid form-grid-fiscal" onSubmit={createFiscalYear}>
+            <label>
+              Label
+              <input
+                required
+                value={fiscalYearForm.label}
+                onChange={(event) => setFiscalYearForm({ ...fiscalYearForm, label: event.target.value })}
+              />
+            </label>
+            <label>
+              Start A.D.
+              <input
+                required
+                type="date"
+                value={fiscalYearForm.startAd}
+                onChange={(event) => setFiscalYearForm({ ...fiscalYearForm, startAd: event.target.value })}
+              />
+            </label>
+            <label>
+              End A.D.
+              <input
+                required
+                type="date"
+                value={fiscalYearForm.endAd}
+                onChange={(event) => setFiscalYearForm({ ...fiscalYearForm, endAd: event.target.value })}
+              />
+            </label>
+            <label>
+              Start B.S.
+              <input
+                required
+                value={fiscalYearForm.startBs}
+                onChange={(event) => setFiscalYearForm({ ...fiscalYearForm, startBs: event.target.value })}
+              />
+            </label>
+            <label>
+              End B.S.
+              <input
+                required
+                value={fiscalYearForm.endBs}
+                onChange={(event) => setFiscalYearForm({ ...fiscalYearForm, endBs: event.target.value })}
+              />
+            </label>
+            <div className="form-actions">
+              <button
+                className="primary-button"
+                disabled={!selectedTenant || actionBusy === 'fiscal-year-create'}
+                type="submit"
+              >
+                {actionBusy === 'fiscal-year-create' ? 'Creating...' : 'Create Fiscal Year'}
+              </button>
+            </div>
+          </form>
+
+          <table className="table subtable">
+            <thead>
+              <tr>
+                <th>Fiscal Year</th>
+                <th>A.D.</th>
+                <th>B.S.</th>
+                <th>Status</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {fiscalYears.map((year) => (
+                <tr key={year.id}>
+                  <td>{year.label}</td>
+                  <td>
+                    {year.startAd.slice(0, 10)} to {year.endAd.slice(0, 10)}
+                  </td>
+                  <td>
+                    {year.startBs} to {year.endBs}
+                  </td>
+                  <td>
+                    <span className={selectedTenant?.defaultFiscalYearId === year.id ? 'badge badge-ok' : 'badge'}>
+                      {selectedTenant?.defaultFiscalYearId === year.id ? 'DEFAULT' : year.closed ? 'CLOSED' : 'OPEN'}
+                    </span>
+                  </td>
+                  <td>
+                    <button
+                      className="small-button"
+                      disabled={selectedTenant?.defaultFiscalYearId === year.id || actionBusy === `fiscal-year-${year.id}`}
+                      onClick={() => setDefaultFiscalYear(year.id)}
+                    >
+                      Set Default
+                    </button>
                   </td>
                 </tr>
               ))}
@@ -2171,6 +2368,7 @@ export default function Home() {
                 <th>Date</th>
                 <th>Total</th>
                 <th>Status</th>
+                <th>Action</th>
               </tr>
             </thead>
             <tbody>
@@ -2181,7 +2379,16 @@ export default function Home() {
                   <td>{invoice.dateAd.slice(0, 10)}</td>
                   <td>{formatAmount(invoice.total)}</td>
                   <td>
-                    <span className="badge badge-ok">{invoice.status}</span>
+                    <span className={invoice.status === 'POSTED' ? 'badge badge-ok' : 'badge'}>{invoice.status}</span>
+                  </td>
+                  <td>
+                    <button
+                      className="small-button"
+                      disabled={invoice.status === 'CANCELLED' || actionBusy === `invoice-cancel-${invoice.id}`}
+                      onClick={() => cancelInvoice('sales', invoice.id)}
+                    >
+                      Cancel
+                    </button>
                   </td>
                 </tr>
               ))}
@@ -2196,6 +2403,7 @@ export default function Home() {
                 <th>Date</th>
                 <th>Total</th>
                 <th>Status</th>
+                <th>Action</th>
               </tr>
             </thead>
             <tbody>
@@ -2206,7 +2414,16 @@ export default function Home() {
                   <td>{invoice.dateAd.slice(0, 10)}</td>
                   <td>{formatAmount(invoice.total)}</td>
                   <td>
-                    <span className="badge badge-ok">{invoice.status}</span>
+                    <span className={invoice.status === 'POSTED' ? 'badge badge-ok' : 'badge'}>{invoice.status}</span>
+                  </td>
+                  <td>
+                    <button
+                      className="small-button"
+                      disabled={invoice.status === 'CANCELLED' || actionBusy === `invoice-cancel-${invoice.id}`}
+                      onClick={() => cancelInvoice('purchase', invoice.id)}
+                    >
+                      Cancel
+                    </button>
                   </td>
                 </tr>
               ))}

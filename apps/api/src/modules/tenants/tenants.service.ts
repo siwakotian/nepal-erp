@@ -4,6 +4,7 @@ import * as bcrypt from 'bcryptjs';
 import { AuditLogService } from '../audit/audit-log.service';
 import { PrismaService } from '../../database/prisma.service';
 import { CreateBranchDto } from './dto/create-branch.dto';
+import { CreateFiscalYearDto } from './dto/create-fiscal-year.dto';
 import { CreateTenantDto } from './dto/create-tenant.dto';
 
 const starterAccounts: Array<[string, string, AccountType]> = [
@@ -207,6 +208,56 @@ export class TenantsService {
       metadata: { code: branch.code, name: branch.name },
     });
     return branch;
+  }
+
+  fiscalYears(tenantId: string) {
+    return this.prisma.fiscalYear.findMany({
+      where: { tenantId },
+      orderBy: { startAd: 'desc' },
+    });
+  }
+
+  async createFiscalYear(dto: CreateFiscalYearDto, actorId?: string) {
+    const fiscalYear = await this.prisma.fiscalYear.create({
+      data: {
+        tenantId: dto.tenantId,
+        label: dto.label,
+        startAd: new Date(dto.startAd),
+        endAd: new Date(dto.endAd),
+        startBs: dto.startBs,
+        endBs: dto.endBs,
+      },
+    });
+    await this.audit.record({
+      tenantId: dto.tenantId,
+      userId: actorId,
+      action: 'fiscal_year.created',
+      entity: 'FiscalYear',
+      entityId: fiscalYear.id,
+      metadata: { label: fiscalYear.label },
+    });
+    return fiscalYear;
+  }
+
+  async setDefaultFiscalYear(tenantId: string, fiscalYearId: string, actorId?: string) {
+    const fiscalYear = await this.prisma.fiscalYear.findFirst({
+      where: { id: fiscalYearId, tenantId },
+    });
+    if (!fiscalYear) throw new BadRequestException('Fiscal year not found for company');
+
+    const tenant = await this.prisma.tenant.update({
+      where: { id: tenantId },
+      data: { defaultFiscalYearId: fiscalYearId },
+    });
+    await this.audit.record({
+      tenantId,
+      userId: actorId,
+      action: 'fiscal_year.default_set',
+      entity: 'FiscalYear',
+      entityId: fiscalYearId,
+      metadata: { label: fiscalYear.label },
+    });
+    return tenant;
   }
 
   private async ensureTenantStarterData(tenantId: string) {

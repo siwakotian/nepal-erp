@@ -53,6 +53,17 @@ export interface Tenant {
   licenses: TenantLicense[];
 }
 
+export interface FiscalYear {
+  id: string;
+  tenantId: string;
+  label: string;
+  startAd: string;
+  endAd: string;
+  startBs: string;
+  endBs: string;
+  closed: boolean;
+}
+
 export interface ModuleCatalogItem {
   id: string;
   key: string;

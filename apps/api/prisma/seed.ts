@@ -8,6 +8,7 @@ const permissions = [
   'tenants.create',
   'tenants.update',
   'branches.create',
+  'fiscal-years.manage',
   'modules.read',
   'modules.manage',
   'licensing.read',

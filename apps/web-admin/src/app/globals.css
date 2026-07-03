@@ -283,6 +283,16 @@ button:disabled {
   margin-top: 12px;
 }
 
+.form-grid-fiscal {
+  grid-template-columns:
+    minmax(120px, 1fr)
+    minmax(140px, 1fr)
+    minmax(140px, 1fr)
+    minmax(130px, 1fr)
+    minmax(130px, 1fr)
+    auto;
+}
+
 .form-grid-role {
   grid-template-columns: minmax(180px, 1fr) minmax(220px, 1.3fr) minmax(360px, 2fr) auto;
   margin-top: 12px;

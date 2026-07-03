@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequireModule } from '../../common/decorators/module-key.decorator';
@@ -69,6 +69,12 @@ export class AccountingController {
     return this.accounting.createSalesInvoice(dto, user.sub);
   }
 
+  @Patch('sales-invoices/:id/cancel')
+  @Permissions('accounting.sales.create')
+  cancelSalesInvoice(@Param('id') id: string, @CurrentUser() user: RequestUser) {
+    return this.accounting.cancelSalesInvoice(id, user.sub);
+  }
+
   @Get('sales-invoices')
   @Permissions('accounting.reports.read')
   salesInvoices(@Query('tenantId') tenantId: string) {
@@ -79,6 +85,12 @@ export class AccountingController {
   @Permissions('accounting.purchases.create')
   createPurchaseInvoice(@Body() dto: CreatePurchaseInvoiceDto, @CurrentUser() user: RequestUser) {
     return this.accounting.createPurchaseInvoice(dto, user.sub);
+  }
+
+  @Patch('purchase-invoices/:id/cancel')
+  @Permissions('accounting.purchases.create')
+  cancelPurchaseInvoice(@Param('id') id: string, @CurrentUser() user: RequestUser) {
+    return this.accounting.cancelPurchaseInvoice(id, user.sub);
   }
 
   @Get('purchase-invoices')

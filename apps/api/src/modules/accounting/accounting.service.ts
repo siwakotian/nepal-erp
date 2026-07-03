@@ -277,6 +277,106 @@ export class AccountingService {
     return invoice;
   }
 
+  async cancelSalesInvoice(id: string, actorId?: string) {
+    const invoice = await this.prisma.salesInvoice.findUnique({ where: { id } });
+    if (!invoice) throw new BadRequestException('Sales invoice not found');
+    if (invoice.status === 'CANCELLED') return invoice;
+
+    const reversal = await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.salesInvoice.update({
+        where: { id },
+        data: { status: 'CANCELLED' },
+      });
+      const originalJournal = await tx.journalEntry.findUnique({
+        where: { tenantId_voucherNo: { tenantId: invoice.tenantId, voucherNo: `SI-${invoice.invoiceNo}` } },
+        include: { lines: true },
+      });
+      if (originalJournal) {
+        await tx.journalEntry.create({
+          data: {
+            tenantId: invoice.tenantId,
+            fiscalYearId: invoice.fiscalYearId,
+            voucherNo: `CN-SI-${invoice.invoiceNo}`,
+            dateAd: new Date(),
+            source: 'SALES_INVOICE',
+            narration: `Cancel sales invoice ${invoice.invoiceNo}`,
+            lines: {
+              create: originalJournal.lines.map((line) => ({
+                tenantId: invoice.tenantId,
+                debitAccountId: line.creditAccountId,
+                creditAccountId: line.debitAccountId,
+                debit: line.credit,
+                credit: line.debit,
+                memo: `Reversal ${originalJournal.voucherNo}`,
+              })),
+            },
+          },
+        });
+      }
+      return updated;
+    });
+
+    await this.audit.record({
+      tenantId: invoice.tenantId,
+      userId: actorId,
+      action: 'sales_invoice.cancelled',
+      entity: 'SalesInvoice',
+      entityId: invoice.id,
+      metadata: { invoiceNo: invoice.invoiceNo },
+    });
+    return reversal;
+  }
+
+  async cancelPurchaseInvoice(id: string, actorId?: string) {
+    const invoice = await this.prisma.purchaseInvoice.findUnique({ where: { id } });
+    if (!invoice) throw new BadRequestException('Purchase invoice not found');
+    if (invoice.status === 'CANCELLED') return invoice;
+
+    const reversal = await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.purchaseInvoice.update({
+        where: { id },
+        data: { status: 'CANCELLED' },
+      });
+      const originalJournal = await tx.journalEntry.findUnique({
+        where: { tenantId_voucherNo: { tenantId: invoice.tenantId, voucherNo: `PI-${invoice.invoiceNo}` } },
+        include: { lines: true },
+      });
+      if (originalJournal) {
+        await tx.journalEntry.create({
+          data: {
+            tenantId: invoice.tenantId,
+            fiscalYearId: invoice.fiscalYearId,
+            voucherNo: `CN-PI-${invoice.invoiceNo}`,
+            dateAd: new Date(),
+            source: 'PURCHASE_INVOICE',
+            narration: `Cancel purchase invoice ${invoice.invoiceNo}`,
+            lines: {
+              create: originalJournal.lines.map((line) => ({
+                tenantId: invoice.tenantId,
+                debitAccountId: line.creditAccountId,
+                creditAccountId: line.debitAccountId,
+                debit: line.credit,
+                credit: line.debit,
+                memo: `Reversal ${originalJournal.voucherNo}`,
+              })),
+            },
+          },
+        });
+      }
+      return updated;
+    });
+
+    await this.audit.record({
+      tenantId: invoice.tenantId,
+      userId: actorId,
+      action: 'purchase_invoice.cancelled',
+      entity: 'PurchaseInvoice',
+      entityId: invoice.id,
+      metadata: { invoiceNo: invoice.invoiceNo },
+    });
+    return reversal;
+  }
+
   async createReceipt(dto: CreateReceiptDto, actorId?: string) {
     const receipt = await this.prisma.$transaction(async (tx) => {
       const created = await tx.receipt.create({

@@ -5,6 +5,7 @@ import { Permissions } from '../../common/decorators/permissions.decorator';
 import { PermissionsGuard } from '../../common/guards/permissions.guard';
 import { RequestUser } from '../../common/types/request-user';
 import { CreateBranchDto } from './dto/create-branch.dto';
+import { CreateFiscalYearDto } from './dto/create-fiscal-year.dto';
 import { CreateTenantDto } from './dto/create-tenant.dto';
 import { TenantsService } from './tenants.service';
 
@@ -29,6 +30,28 @@ export class TenantsController {
   @Permissions('branches.create')
   createBranch(@Body() dto: CreateBranchDto, @CurrentUser() user: RequestUser) {
     return this.tenants.createBranch(dto, user.sub);
+  }
+
+  @Get(':id/fiscal-years')
+  @Permissions('fiscal-years.manage')
+  fiscalYears(@Param('id') id: string) {
+    return this.tenants.fiscalYears(id);
+  }
+
+  @Post('fiscal-years')
+  @Permissions('fiscal-years.manage')
+  createFiscalYear(@Body() dto: CreateFiscalYearDto, @CurrentUser() user: RequestUser) {
+    return this.tenants.createFiscalYear(dto, user.sub);
+  }
+
+  @Patch(':id/fiscal-years/:fiscalYearId/default')
+  @Permissions('fiscal-years.manage')
+  setDefaultFiscalYear(
+    @Param('id') id: string,
+    @Param('fiscalYearId') fiscalYearId: string,
+    @CurrentUser() user: RequestUser,
+  ) {
+    return this.tenants.setDefaultFiscalYear(id, fiscalYearId, user.sub);
   }
 
   @Patch(':id/activate')
