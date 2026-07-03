@@ -224,6 +224,7 @@ export default function Home() {
   const selectedTenant = data.tenants.find((tenant) => tenant.id === selectedTenantId) ?? data.tenants[0];
   const defaultFiscalYear = fiscalYears.find((year) => year.id === selectedTenant?.defaultFiscalYearId);
   const activeLicense = selectedTenant?.licenses?.[0];
+  const selectedLicensePlan = data.plans.find((plan) => plan.id === licenseForm.planId);
   const activeBranchCount = selectedTenant?.branches?.filter((branch) => branch.active).length ?? 0;
   const branchLimit = activeLicense?.plan?.branchLimit;
   const branchLimitReached = typeof branchLimit === 'number' && activeBranchCount >= branchLimit;
@@ -231,6 +232,8 @@ export default function Home() {
   const userLimit = activeLicense?.plan?.userLimit;
   const userLimitReached = typeof userLimit === 'number' && activeUserCount >= userLimit;
   const activePosTerminalCount = posTerminals.filter((terminal) => terminal.active).length;
+  const posTerminalLimit = activeLicense?.plan?.posTerminalLimit;
+  const posTerminalLimitReached = typeof posTerminalLimit === 'number' && activePosTerminalCount >= posTerminalLimit;
   const assetAccounts = accounts.filter((account) => account.type === 'ASSET' && account.active);
   const liabilityAccounts = accounts.filter((account) => account.type === 'LIABILITY' && account.active);
   const incomeAccounts = accounts.filter((account) => account.type === 'INCOME' && account.active);
@@ -287,6 +290,23 @@ export default function Home() {
             : userForm.password.length < 8
               ? 'Password must be at least 8 characters'
               : '';
+  const licenseMissingReason = !selectedTenant
+    ? 'Select a company'
+    : !licenseForm.planId
+      ? 'Select a license plan'
+      : selectedLicensePlan && activeUserCount > selectedLicensePlan.userLimit
+        ? `Active users ${activeUserCount} exceed selected plan limit ${selectedLicensePlan.userLimit}`
+        : selectedLicensePlan && activeBranchCount > selectedLicensePlan.branchLimit
+          ? `Active branches ${activeBranchCount} exceed selected plan limit ${selectedLicensePlan.branchLimit}`
+          : selectedLicensePlan && activePosTerminalCount > selectedLicensePlan.posTerminalLimit
+            ? `Active POS terminals ${activePosTerminalCount} exceed selected plan limit ${selectedLicensePlan.posTerminalLimit}`
+      : !licenseForm.startsAt
+        ? 'Enter license start date'
+        : !licenseForm.expiresAt
+          ? 'Enter license expiry date'
+          : new Date(licenseForm.startsAt) >= new Date(licenseForm.expiresAt)
+            ? 'License expiry date must be after start date'
+            : '';
   const invoiceMissingReason = !selectedTenant?.defaultFiscalYearId
     ? 'Default fiscal year missing'
     : defaultFiscalYear?.closed
@@ -1140,6 +1160,10 @@ export default function Home() {
   async function assignLicense(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!session || !selectedTenant) return;
+    if (licenseMissingReason) {
+      setError(licenseMissingReason);
+      return;
+    }
 
     setActionBusy('license-assign');
     setError('');
@@ -1158,6 +1182,25 @@ export default function Home() {
       setNotice('License assigned');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to assign license');
+    } finally {
+      setActionBusy('');
+    }
+  }
+
+  async function changePosTerminalStatus(terminalId: string, active: boolean) {
+    if (!session || !selectedTenant) return;
+    setActionBusy(`pos-terminal-${terminalId}`);
+    setError('');
+    setNotice('');
+    try {
+      await apiRequest(`/api/pos/terminals/${terminalId}/${active ? 'activate' : 'deactivate'}`, session.token, {
+        method: 'PATCH',
+      });
+      await loadPosTerminals(session.token, selectedTenant.id);
+      await loadReports(session.token, selectedTenant.id, selectedTenant.defaultFiscalYearId);
+      setNotice(active ? 'POS terminal activated' : 'POS terminal deactivated');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to update POS terminal');
     } finally {
       setActionBusy('');
     }
@@ -2292,13 +2335,15 @@ export default function Home() {
             <div className="form-actions">
               <button
                 className="primary-button"
-                disabled={!selectedTenant || !licenseForm.planId || actionBusy === 'license-assign'}
+                disabled={Boolean(licenseMissingReason) || actionBusy === 'license-assign'}
+                title={licenseMissingReason || 'Assign license'}
                 type="submit"
               >
                 {actionBusy === 'license-assign' ? 'Saving...' : 'Assign License'}
               </button>
             </div>
           </form>
+          {licenseMissingReason ? <p className="muted form-help">{licenseMissingReason}</p> : null}
 
           <table className="table subtable">
             <thead>
@@ -2319,6 +2364,55 @@ export default function Home() {
                   POS {activeLicense?.plan?.posTerminalLimit ?? '-'}
                 </td>
               </tr>
+            </tbody>
+          </table>
+
+          <table className="table subtable">
+            <thead>
+              <tr>
+                <th>POS Terminal</th>
+                <th>Last Seen</th>
+                <th>Status</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {posTerminals.length ? (
+                posTerminals.map((terminal) => (
+                  <tr key={terminal.id}>
+                    <td>{terminal.terminalId}</td>
+                    <td>{terminal.lastSeenAt.slice(0, 19).replace('T', ' ')}</td>
+                    <td>
+                      <span className={terminal.active ? 'badge badge-ok' : 'badge'}>
+                        {terminal.active ? 'ACTIVE' : 'INACTIVE'}
+                      </span>
+                    </td>
+                    <td>
+                      <button
+                        className="small-button"
+                        disabled={
+                          actionBusy === `pos-terminal-${terminal.id}` || (!terminal.active && posTerminalLimitReached)
+                        }
+                        onClick={() => changePosTerminalStatus(terminal.id, !terminal.active)}
+                        title={!terminal.active && posTerminalLimitReached ? 'POS terminal limit reached' : 'Update POS terminal'}
+                      >
+                        {actionBusy === `pos-terminal-${terminal.id}`
+                          ? 'Updating'
+                          : terminal.active
+                            ? 'Deactivate'
+                            : 'Activate'}
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              ) : (
+                <tr>
+                  <td>No terminals synced</td>
+                  <td>-</td>
+                  <td>-</td>
+                  <td>-</td>
+                </tr>
+              )}
             </tbody>
           </table>
         </section>

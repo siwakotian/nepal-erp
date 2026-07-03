@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequireModule } from '../../common/decorators/module-key.decorator';
@@ -20,6 +20,18 @@ export class PosController {
   @Permissions('pos.sync')
   terminals(@Query('tenantId') tenantId: string) {
     return this.pos.terminals(tenantId);
+  }
+
+  @Patch('terminals/:id/activate')
+  @Permissions('pos.sync')
+  activateTerminal(@Param('id') id: string, @CurrentUser() user: RequestUser) {
+    return this.pos.setTerminalStatus(id, true, user.sub);
+  }
+
+  @Patch('terminals/:id/deactivate')
+  @Permissions('pos.sync')
+  deactivateTerminal(@Param('id') id: string, @CurrentUser() user: RequestUser) {
+    return this.pos.setTerminalStatus(id, false, user.sub);
   }
 
   @Post('sync')
