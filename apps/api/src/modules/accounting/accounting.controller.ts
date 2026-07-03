@@ -33,6 +33,18 @@ export class AccountingController {
     return this.accounting.createAccount(dto, user.sub);
   }
 
+  @Patch('chart-of-accounts/:id/activate')
+  @Permissions('accounting.accounts.create')
+  activateAccount(@Param('id') id: string, @CurrentUser() user: RequestUser) {
+    return this.accounting.setAccountStatus(id, true, user.sub);
+  }
+
+  @Patch('chart-of-accounts/:id/deactivate')
+  @Permissions('accounting.accounts.create')
+  deactivateAccount(@Param('id') id: string, @CurrentUser() user: RequestUser) {
+    return this.accounting.setAccountStatus(id, false, user.sub);
+  }
+
   @Get('customers')
   @Permissions('accounting.reports.read')
   customers(@Query('tenantId') tenantId: string) {

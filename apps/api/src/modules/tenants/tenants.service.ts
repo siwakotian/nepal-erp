@@ -210,6 +210,26 @@ export class TenantsService {
     return branch;
   }
 
+  async setBranchStatus(id: string, active: boolean, actorId?: string) {
+    const branch = await this.prisma.branch.findUnique({ where: { id } });
+    if (!branch) throw new BadRequestException('Branch not found');
+    if (!active && branch.active) {
+      const activeBranches = await this.prisma.branch.count({ where: { tenantId: branch.tenantId, active: true } });
+      if (activeBranches <= 1) throw new BadRequestException('At least one active branch is required');
+    }
+
+    const updated = await this.prisma.branch.update({ where: { id }, data: { active } });
+    await this.audit.record({
+      tenantId: updated.tenantId,
+      userId: actorId,
+      action: active ? 'branch.activated' : 'branch.deactivated',
+      entity: 'Branch',
+      entityId: updated.id,
+      metadata: { code: updated.code, name: updated.name },
+    });
+    return updated;
+  }
+
   fiscalYears(tenantId: string) {
     return this.prisma.fiscalYear.findMany({
       where: { tenantId },
@@ -218,12 +238,34 @@ export class TenantsService {
   }
 
   async createFiscalYear(dto: CreateFiscalYearDto, actorId?: string) {
+    const startAd = new Date(dto.startAd);
+    const endAd = new Date(dto.endAd);
+    if (Number.isNaN(startAd.getTime()) || Number.isNaN(endAd.getTime())) {
+      throw new BadRequestException('Fiscal year dates are invalid');
+    }
+    if (startAd >= endAd) throw new BadRequestException('Fiscal year end date must be after start date');
+
+    const existing = await this.prisma.fiscalYear.findFirst({
+      where: {
+        tenantId: dto.tenantId,
+        OR: [
+          { label: dto.label },
+          {
+            startAd: { lte: endAd },
+            endAd: { gte: startAd },
+          },
+        ],
+      },
+    });
+    if (existing?.label === dto.label) throw new BadRequestException(`Fiscal year ${dto.label} already exists`);
+    if (existing) throw new BadRequestException(`Fiscal year overlaps with ${existing.label}`);
+
     const fiscalYear = await this.prisma.fiscalYear.create({
       data: {
         tenantId: dto.tenantId,
         label: dto.label,
-        startAd: new Date(dto.startAd),
-        endAd: new Date(dto.endAd),
+        startAd,
+        endAd,
         startBs: dto.startBs,
         endBs: dto.endBs,
       },
@@ -244,6 +286,7 @@ export class TenantsService {
       where: { id: fiscalYearId, tenantId },
     });
     if (!fiscalYear) throw new BadRequestException('Fiscal year not found for company');
+    if (fiscalYear.closed) throw new BadRequestException(`Cannot set closed fiscal year ${fiscalYear.label} as default`);
 
     const tenant = await this.prisma.tenant.update({
       where: { id: tenantId },
@@ -258,6 +301,27 @@ export class TenantsService {
       metadata: { label: fiscalYear.label },
     });
     return tenant;
+  }
+
+  async setFiscalYearClosed(tenantId: string, fiscalYearId: string, closed: boolean, actorId?: string) {
+    const fiscalYear = await this.prisma.fiscalYear.findFirst({
+      where: { id: fiscalYearId, tenantId },
+    });
+    if (!fiscalYear) throw new BadRequestException('Fiscal year not found for company');
+
+    const updated = await this.prisma.fiscalYear.update({
+      where: { id: fiscalYearId },
+      data: { closed },
+    });
+    await this.audit.record({
+      tenantId,
+      userId: actorId,
+      action: closed ? 'fiscal_year.closed' : 'fiscal_year.reopened',
+      entity: 'FiscalYear',
+      entityId: fiscalYearId,
+      metadata: { label: fiscalYear.label },
+    });
+    return updated;
   }
 
   private async ensureTenantStarterData(tenantId: string) {

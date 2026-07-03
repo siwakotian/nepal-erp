@@ -46,6 +46,87 @@ export class AccountingService {
     return account;
   }
 
+  async setAccountStatus(id: string, active: boolean, actorId?: string) {
+    const existing = await this.prisma.chartOfAccount.findUnique({ where: { id } });
+    if (!existing) throw new BadRequestException('Account not found');
+    if (!active) {
+      const [debits, credits] = await Promise.all([
+        this.prisma.journalEntryLine.aggregate({
+          where: { tenantId: existing.tenantId, debitAccountId: id },
+          _sum: { debit: true },
+        }),
+        this.prisma.journalEntryLine.aggregate({
+          where: { tenantId: existing.tenantId, creditAccountId: id },
+          _sum: { credit: true },
+        }),
+      ]);
+      const balance = Number(debits._sum.debit ?? 0) - Number(credits._sum.credit ?? 0);
+      if (Math.abs(balance) > 0.005) {
+        throw new BadRequestException(`Cannot deactivate account with balance ${balance}`);
+      }
+    }
+
+    const account = await this.prisma.chartOfAccount.update({ where: { id }, data: { active } });
+    await this.audit.record({
+      tenantId: account.tenantId,
+      userId: actorId,
+      action: active ? 'chart_account.activated' : 'chart_account.deactivated',
+      entity: 'ChartOfAccount',
+      entityId: account.id,
+      metadata: { code: account.code, type: account.type },
+    });
+    return account;
+  }
+
+  private async ensureActiveAccounts(tenantId: string, accountIds: Array<string | undefined>) {
+    const ids = Array.from(new Set(accountIds.filter((id): id is string => Boolean(id))));
+    if (ids.length === 0) return;
+
+    const accounts = await this.prisma.chartOfAccount.findMany({
+      where: { tenantId, id: { in: ids } },
+      select: { id: true, code: true, name: true, active: true },
+    });
+    const accountsById = new Map(accounts.map((account) => [account.id, account]));
+
+    for (const id of ids) {
+      const account = accountsById.get(id);
+      if (!account) throw new BadRequestException(`Account ${id} does not belong to this tenant`);
+      if (!account.active) throw new BadRequestException(`Account ${account.code} - ${account.name} is inactive`);
+    }
+  }
+
+  private async ensureOpenFiscalYear(tenantId: string, fiscalYearId: string) {
+    const fiscalYear = await this.prisma.fiscalYear.findFirst({
+      where: { id: fiscalYearId, tenantId },
+      select: { label: true, closed: true },
+    });
+    if (!fiscalYear) throw new BadRequestException('Fiscal year does not belong to this tenant');
+    if (fiscalYear.closed) throw new BadRequestException(`Fiscal year ${fiscalYear.label} is closed`);
+  }
+
+  private async ensureActiveInventoryForInvoice(tenantId: string, itemIds: string[], warehouseId: string) {
+    const [items, warehouse] = await Promise.all([
+      this.prisma.item.findMany({
+        where: { tenantId, id: { in: Array.from(new Set(itemIds)) } },
+        select: { id: true, sku: true, name: true, active: true },
+      }),
+      this.prisma.warehouse.findFirst({
+        where: { id: warehouseId, tenantId },
+        select: { code: true, name: true, active: true },
+      }),
+    ]);
+
+    if (!warehouse) throw new BadRequestException('Warehouse does not belong to this tenant');
+    if (!warehouse.active) throw new BadRequestException(`Warehouse ${warehouse.code} - ${warehouse.name} is inactive`);
+
+    const itemsById = new Map(items.map((item) => [item.id, item]));
+    for (const itemId of itemIds) {
+      const item = itemsById.get(itemId);
+      if (!item) throw new BadRequestException(`Item ${itemId} does not belong to this tenant`);
+      if (!item.active) throw new BadRequestException(`Item ${item.sku} - ${item.name} is inactive`);
+    }
+  }
+
   customers(tenantId: string) {
     return this.prisma.customer.findMany({
       where: { tenantId },
@@ -87,6 +168,7 @@ export class AccountingService {
   }
 
   async createJournal(dto: CreateJournalEntryDto, actorId?: string) {
+    await this.ensureOpenFiscalYear(dto.tenantId, dto.fiscalYearId);
     if (dto.lines.length < 2) throw new BadRequestException('Journal entry needs at least two lines');
     const debit = dto.lines.reduce((sum, line) => sum + Number(line.debit), 0);
     const credit = dto.lines.reduce((sum, line) => sum + Number(line.credit), 0);
@@ -100,6 +182,7 @@ export class AccountingService {
       if (lineCredit > 0 && !line.creditAccountId) throw new BadRequestException('Credit account is required');
     }
     if (Math.abs(debit - credit) > 0.005) throw new BadRequestException('Journal entry must balance');
+    await this.ensureActiveAccounts(dto.tenantId, dto.lines.flatMap((line) => [line.debitAccountId, line.creditAccountId]));
 
     const entry = await this.prisma.journalEntry.create({
       data: {
@@ -134,11 +217,44 @@ export class AccountingService {
   }
 
   async createSalesInvoice(dto: CreateSalesInvoiceDto, actorId?: string) {
+    await this.ensureOpenFiscalYear(dto.tenantId, dto.fiscalYearId);
     const subtotal = dto.items.reduce((sum, item) => sum + item.quantity * item.rate, 0);
     const vatAmount = dto.items.reduce((sum, item) => sum + (item.quantity * item.rate * item.vatRate) / 100, 0);
     const total = subtotal + vatAmount;
+    await this.ensureActiveAccounts(dto.tenantId, [dto.receivableAccountId, dto.salesAccountId, dto.vatPayableAccountId]);
+    await this.ensureActiveInventoryForInvoice(dto.tenantId, dto.items.map((item) => item.itemId), dto.warehouseId);
 
     const invoice = await this.prisma.$transaction(async (tx) => {
+      const requestedByItem = new Map<string, number>();
+      for (const item of dto.items) {
+        requestedByItem.set(item.itemId, (requestedByItem.get(item.itemId) ?? 0) + item.quantity);
+      }
+      const stockMovements = await tx.stockMovement.findMany({
+        where: {
+          tenantId: dto.tenantId,
+          warehouseId: dto.warehouseId,
+          itemId: { in: Array.from(requestedByItem.keys()) },
+        },
+        select: { itemId: true, quantity: true, item: { select: { sku: true, name: true } } },
+      });
+      const availableByItem = new Map<string, { quantity: number; label: string }>();
+      for (const movement of stockMovements) {
+        const current = availableByItem.get(movement.itemId) ?? {
+          quantity: 0,
+          label: `${movement.item.sku} - ${movement.item.name}`,
+        };
+        current.quantity += Number(movement.quantity);
+        availableByItem.set(movement.itemId, current);
+      }
+      for (const [itemId, requested] of requestedByItem) {
+        const available = availableByItem.get(itemId);
+        if (!available || available.quantity < requested) {
+          throw new BadRequestException(
+            `Insufficient stock for ${available?.label ?? itemId}. Available ${available?.quantity ?? 0}, requested ${requested}`,
+          );
+        }
+      }
+
       const created = await tx.salesInvoice.create({
         data: {
           tenantId: dto.tenantId,
@@ -223,9 +339,12 @@ export class AccountingService {
   }
 
   async createPurchaseInvoice(dto: CreatePurchaseInvoiceDto, actorId?: string) {
+    await this.ensureOpenFiscalYear(dto.tenantId, dto.fiscalYearId);
     const subtotal = dto.items.reduce((sum, item) => sum + item.quantity * item.rate, 0);
     const vatAmount = dto.items.reduce((sum, item) => sum + (item.quantity * item.rate * item.vatRate) / 100, 0);
     const total = subtotal + vatAmount;
+    await this.ensureActiveAccounts(dto.tenantId, [dto.payableAccountId, dto.purchaseAccountId, dto.vatReceivableAccountId]);
+    await this.ensureActiveInventoryForInvoice(dto.tenantId, dto.items.map((item) => item.itemId), dto.warehouseId);
 
     const invoice = await this.prisma.$transaction(async (tx) => {
       const created = await tx.purchaseInvoice.create({
@@ -315,6 +434,7 @@ export class AccountingService {
     const invoice = await this.prisma.salesInvoice.findUnique({ where: { id } });
     if (!invoice) throw new BadRequestException('Sales invoice not found');
     if (invoice.status === 'CANCELLED') return invoice;
+    await this.ensureOpenFiscalYear(invoice.tenantId, invoice.fiscalYearId);
 
     const reversal = await this.prisma.$transaction(async (tx) => {
       const updated = await tx.salesInvoice.update({
@@ -382,6 +502,7 @@ export class AccountingService {
     const invoice = await this.prisma.purchaseInvoice.findUnique({ where: { id } });
     if (!invoice) throw new BadRequestException('Purchase invoice not found');
     if (invoice.status === 'CANCELLED') return invoice;
+    await this.ensureOpenFiscalYear(invoice.tenantId, invoice.fiscalYearId);
 
     const reversal = await this.prisma.$transaction(async (tx) => {
       const updated = await tx.purchaseInvoice.update({
@@ -446,6 +567,8 @@ export class AccountingService {
   }
 
   async createReceipt(dto: CreateReceiptDto, actorId?: string) {
+    await this.ensureOpenFiscalYear(dto.tenantId, dto.fiscalYearId);
+    await this.ensureActiveAccounts(dto.tenantId, [dto.cashAccountId, dto.receivableAccountId]);
     const receipt = await this.prisma.$transaction(async (tx) => {
       const created = await tx.receipt.create({
         data: {
@@ -498,6 +621,8 @@ export class AccountingService {
   }
 
   async createPayment(dto: CreatePaymentDto, actorId?: string) {
+    await this.ensureOpenFiscalYear(dto.tenantId, dto.fiscalYearId);
+    await this.ensureActiveAccounts(dto.tenantId, [dto.cashAccountId, dto.payableAccountId]);
     const payment = await this.prisma.$transaction(async (tx) => {
       const created = await tx.payment.create({
         data: {

@@ -272,6 +272,7 @@ The Developer Panel includes live controls for:
 - creating and reviewing VAT/PAN customer and vendor records
 - posting one-line sales and purchase invoices into accounting journals
 - updating stock automatically from posted sales and purchase invoices
+- blocking sales invoices that would make warehouse stock negative
 - posting customer receipts and vendor payments into accounting journals
 - posting manual journal vouchers into accounting journals
 - reviewing the journal voucher register
@@ -289,6 +290,9 @@ The Developer Panel includes live controls for:
 - cancelling sales and purchase invoices with reversal journals
 - creating and reviewing inventory items and warehouses
 - posting stock adjustments and reviewing stock ledger balances
+- transferring stock between warehouses
+- filtering stock ledger by item and warehouse
+- reviewing running stock balance in the stock ledger
 - reviewing stock valuation by item purchase rate
 - reviewing warehouse-wise stock balances
 - provisioning new companies with starter fiscal year, ledgers, parties, warehouse, and demo item

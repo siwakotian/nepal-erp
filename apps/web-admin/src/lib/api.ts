@@ -258,7 +258,8 @@ export interface StockMovement {
   itemId: string;
   warehouseId: string;
   type: string;
-  quantity: string;
+  quantity: number;
+  balance: number;
   reference?: string | null;
   dateAd: string;
   dateBs?: string | null;

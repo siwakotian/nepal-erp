@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequireModule } from '../../common/decorators/module-key.decorator';
@@ -9,6 +9,7 @@ import { PermissionsGuard } from '../../common/guards/permissions.guard';
 import { RequestUser } from '../../common/types/request-user';
 import { CreateItemDto } from './dto/create-item.dto';
 import { CreateStockAdjustmentDto } from './dto/create-stock-adjustment.dto';
+import { CreateStockTransferDto } from './dto/create-stock-transfer.dto';
 import { CreateWarehouseDto } from './dto/create-warehouse.dto';
 import { InventoryService } from './inventory.service';
 
@@ -36,10 +37,34 @@ export class InventoryController {
     return this.inventory.createItem(dto, user.sub);
   }
 
+  @Patch('items/:id/activate')
+  @Permissions('inventory.items.create')
+  activateItem(@Param('id') id: string, @CurrentUser() user: RequestUser) {
+    return this.inventory.setItemStatus(id, true, user.sub);
+  }
+
+  @Patch('items/:id/deactivate')
+  @Permissions('inventory.items.create')
+  deactivateItem(@Param('id') id: string, @CurrentUser() user: RequestUser) {
+    return this.inventory.setItemStatus(id, false, user.sub);
+  }
+
   @Post('warehouses')
   @Permissions('inventory.warehouses.create')
   createWarehouse(@Body() dto: CreateWarehouseDto, @CurrentUser() user: RequestUser) {
     return this.inventory.createWarehouse(dto, user.sub);
+  }
+
+  @Patch('warehouses/:id/activate')
+  @Permissions('inventory.warehouses.create')
+  activateWarehouse(@Param('id') id: string, @CurrentUser() user: RequestUser) {
+    return this.inventory.setWarehouseStatus(id, true, user.sub);
+  }
+
+  @Patch('warehouses/:id/deactivate')
+  @Permissions('inventory.warehouses.create')
+  deactivateWarehouse(@Param('id') id: string, @CurrentUser() user: RequestUser) {
+    return this.inventory.setWarehouseStatus(id, false, user.sub);
   }
 
   @Post('stock-adjustments')
@@ -48,10 +73,20 @@ export class InventoryController {
     return this.inventory.createStockAdjustment(dto, user.sub);
   }
 
+  @Post('stock-transfers')
+  @Permissions('inventory.stock.adjust')
+  createStockTransfer(@Body() dto: CreateStockTransferDto, @CurrentUser() user: RequestUser) {
+    return this.inventory.createStockTransfer(dto, user.sub);
+  }
+
   @Get('stock-ledger')
   @Permissions('inventory.reports.read')
-  stockLedger(@Query('tenantId') tenantId: string, @Query('itemId') itemId?: string) {
-    return this.inventory.stockLedger(tenantId, itemId);
+  stockLedger(
+    @Query('tenantId') tenantId: string,
+    @Query('itemId') itemId?: string,
+    @Query('warehouseId') warehouseId?: string,
+  ) {
+    return this.inventory.stockLedger(tenantId, itemId, warehouseId);
   }
 
   @Get('stock-valuation')

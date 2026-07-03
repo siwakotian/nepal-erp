@@ -32,6 +32,18 @@ export class TenantsController {
     return this.tenants.createBranch(dto, user.sub);
   }
 
+  @Patch('branches/:id/activate')
+  @Permissions('branches.create')
+  activateBranch(@Param('id') id: string, @CurrentUser() user: RequestUser) {
+    return this.tenants.setBranchStatus(id, true, user.sub);
+  }
+
+  @Patch('branches/:id/deactivate')
+  @Permissions('branches.create')
+  deactivateBranch(@Param('id') id: string, @CurrentUser() user: RequestUser) {
+    return this.tenants.setBranchStatus(id, false, user.sub);
+  }
+
   @Get(':id/fiscal-years')
   @Permissions('fiscal-years.manage')
   fiscalYears(@Param('id') id: string) {
@@ -52,6 +64,26 @@ export class TenantsController {
     @CurrentUser() user: RequestUser,
   ) {
     return this.tenants.setDefaultFiscalYear(id, fiscalYearId, user.sub);
+  }
+
+  @Patch(':id/fiscal-years/:fiscalYearId/close')
+  @Permissions('fiscal-years.manage')
+  closeFiscalYear(
+    @Param('id') id: string,
+    @Param('fiscalYearId') fiscalYearId: string,
+    @CurrentUser() user: RequestUser,
+  ) {
+    return this.tenants.setFiscalYearClosed(id, fiscalYearId, true, user.sub);
+  }
+
+  @Patch(':id/fiscal-years/:fiscalYearId/reopen')
+  @Permissions('fiscal-years.manage')
+  reopenFiscalYear(
+    @Param('id') id: string,
+    @Param('fiscalYearId') fiscalYearId: string,
+    @CurrentUser() user: RequestUser,
+  ) {
+    return this.tenants.setFiscalYearClosed(id, fiscalYearId, false, user.sub);
   }
 
   @Patch(':id/activate')

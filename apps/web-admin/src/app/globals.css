@@ -377,6 +377,18 @@ button:disabled {
   margin-top: 12px;
 }
 
+.form-grid-transfer {
+  grid-template-columns:
+    minmax(220px, 1.5fr)
+    minmax(190px, 1.2fr)
+    minmax(190px, 1.2fr)
+    minmax(110px, 0.8fr)
+    minmax(140px, 1fr)
+    minmax(190px, 1.2fr)
+    auto;
+  margin-top: 12px;
+}
+
 .form-grid label {
   display: grid;
   gap: 6px;

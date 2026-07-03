@@ -1,9 +1,10 @@
-import { Injectable } from '@nestjs/common';
-import { StockMovementType } from '@prisma/client';
+import { BadRequestException, Injectable } from '@nestjs/common';
+import { Prisma, StockMovementType } from '@prisma/client';
 import { AuditLogService } from '../audit/audit-log.service';
 import { PrismaService } from '../../database/prisma.service';
 import { CreateItemDto } from './dto/create-item.dto';
 import { CreateStockAdjustmentDto } from './dto/create-stock-adjustment.dto';
+import { CreateStockTransferDto } from './dto/create-stock-transfer.dto';
 import { CreateWarehouseDto } from './dto/create-warehouse.dto';
 
 @Injectable()
@@ -53,7 +54,78 @@ export class InventoryService {
     return warehouse;
   }
 
+  async setItemStatus(id: string, active: boolean, actorId?: string) {
+    const existing = await this.prisma.item.findUnique({ where: { id } });
+    if (!existing) throw new BadRequestException('Item not found');
+    if (!active) {
+      const stock = await this.prisma.stockMovement.aggregate({
+        where: { tenantId: existing.tenantId, itemId: id },
+        _sum: { quantity: true },
+      });
+      const quantity = Number(stock._sum.quantity ?? 0);
+      if (Math.abs(quantity) > 0.0005) {
+        throw new BadRequestException(`Cannot deactivate item with stock balance ${quantity}`);
+      }
+    }
+
+    const item = await this.prisma.item.update({ where: { id }, data: { active } });
+    await this.audit.record({
+      tenantId: item.tenantId,
+      userId: actorId,
+      action: active ? 'item.activated' : 'item.deactivated',
+      entity: 'Item',
+      entityId: item.id,
+    });
+    return item;
+  }
+
+  async setWarehouseStatus(id: string, active: boolean, actorId?: string) {
+    const existing = await this.prisma.warehouse.findUnique({ where: { id } });
+    if (!existing) throw new BadRequestException('Warehouse not found');
+    if (!active) {
+      const stock = await this.prisma.stockMovement.aggregate({
+        where: { tenantId: existing.tenantId, warehouseId: id },
+        _sum: { quantity: true },
+      });
+      const quantity = Number(stock._sum.quantity ?? 0);
+      if (Math.abs(quantity) > 0.0005) {
+        throw new BadRequestException(`Cannot deactivate warehouse with stock balance ${quantity}`);
+      }
+    }
+
+    const warehouse = await this.prisma.warehouse.update({ where: { id }, data: { active } });
+    await this.audit.record({
+      tenantId: warehouse.tenantId,
+      userId: actorId,
+      action: active ? 'warehouse.activated' : 'warehouse.deactivated',
+      entity: 'Warehouse',
+      entityId: warehouse.id,
+    });
+    return warehouse;
+  }
+
+  private async ensureActiveItemAndWarehouses(tenantId: string, itemId: string, warehouseIds: string[]) {
+    const [item, warehouses] = await Promise.all([
+      this.prisma.item.findFirst({ where: { id: itemId, tenantId }, select: { sku: true, name: true, active: true } }),
+      this.prisma.warehouse.findMany({
+        where: { tenantId, id: { in: Array.from(new Set(warehouseIds)) } },
+        select: { id: true, code: true, name: true, active: true },
+      }),
+    ]);
+
+    if (!item) throw new BadRequestException('Item does not belong to this tenant');
+    if (!item.active) throw new BadRequestException(`Item ${item.sku} - ${item.name} is inactive`);
+
+    const warehousesById = new Map(warehouses.map((warehouse) => [warehouse.id, warehouse]));
+    for (const warehouseId of warehouseIds) {
+      const warehouse = warehousesById.get(warehouseId);
+      if (!warehouse) throw new BadRequestException(`Warehouse ${warehouseId} does not belong to this tenant`);
+      if (!warehouse.active) throw new BadRequestException(`Warehouse ${warehouse.code} - ${warehouse.name} is inactive`);
+    }
+  }
+
   async createStockAdjustment(dto: CreateStockAdjustmentDto, actorId?: string) {
+    await this.ensureActiveItemAndWarehouses(dto.tenantId, dto.itemId, [dto.warehouseId]);
     const movement = await this.prisma.stockMovement.create({
       data: {
         tenantId: dto.tenantId,
@@ -78,13 +150,88 @@ export class InventoryService {
     return movement;
   }
 
-  stockLedger(tenantId: string, itemId?: string) {
-    return this.prisma.stockMovement.findMany({
-      where: { tenantId, ...(itemId ? { itemId } : {}) },
-      include: { item: true, warehouse: true },
-      orderBy: [{ dateAd: 'desc' }],
-      take: 100,
+  async createStockTransfer(dto: CreateStockTransferDto, actorId?: string) {
+    if (dto.fromWarehouseId === dto.toWarehouseId) {
+      throw new BadRequestException('Transfer warehouses must be different');
+    }
+    if (dto.quantity <= 0) throw new BadRequestException('Transfer quantity must be greater than zero');
+    await this.ensureActiveItemAndWarehouses(dto.tenantId, dto.itemId, [dto.fromWarehouseId, dto.toWarehouseId]);
+
+    const movements = await this.prisma.stockMovement.findMany({
+      where: { tenantId: dto.tenantId, itemId: dto.itemId, warehouseId: dto.fromWarehouseId },
+      select: { quantity: true, item: { select: { sku: true, name: true } }, warehouse: { select: { code: true } } },
     });
+    const available = movements.reduce((sum, movement) => sum + Number(movement.quantity), 0);
+    if (available < dto.quantity) {
+      const label = movements[0]?.item ? `${movements[0].item.sku} - ${movements[0].item.name}` : dto.itemId;
+      throw new BadRequestException(`Insufficient stock for transfer. ${label} has ${available} available`);
+    }
+
+    const reference = dto.reference || `TRANSFER-${new Date(dto.dateAd).toISOString().slice(0, 10)}`;
+    const transfer = await this.prisma.$transaction(async (tx) =>
+      tx.stockMovement.createMany({
+        data: [
+          {
+            tenantId: dto.tenantId,
+            itemId: dto.itemId,
+            warehouseId: dto.fromWarehouseId,
+            type: StockMovementType.TRANSFER,
+            quantity: new Prisma.Decimal(-dto.quantity),
+            dateAd: new Date(dto.dateAd),
+            dateBs: dto.dateBs,
+            reference,
+          },
+          {
+            tenantId: dto.tenantId,
+            itemId: dto.itemId,
+            warehouseId: dto.toWarehouseId,
+            type: StockMovementType.TRANSFER,
+            quantity: new Prisma.Decimal(dto.quantity),
+            dateAd: new Date(dto.dateAd),
+            dateBs: dto.dateBs,
+            reference,
+          },
+        ],
+      }),
+    );
+
+    await this.audit.record({
+      tenantId: dto.tenantId,
+      userId: actorId,
+      action: 'stock.transferred',
+      entity: 'StockMovement',
+      metadata: {
+        itemId: dto.itemId,
+        fromWarehouseId: dto.fromWarehouseId,
+        toWarehouseId: dto.toWarehouseId,
+        quantity: dto.quantity,
+        reference,
+      },
+    });
+    return transfer;
+  }
+
+  async stockLedger(tenantId: string, itemId?: string, warehouseId?: string) {
+    const movements = await this.prisma.stockMovement.findMany({
+      where: { tenantId, ...(itemId ? { itemId } : {}), ...(warehouseId ? { warehouseId } : {}) },
+      include: { item: true, warehouse: true },
+      orderBy: [{ dateAd: 'asc' }, { id: 'asc' }],
+    });
+
+    const balances = new Map<string, number>();
+    return movements
+      .map((movement) => {
+        const key = `${movement.warehouseId}:${movement.itemId}`;
+        const balance = (balances.get(key) ?? 0) + Number(movement.quantity);
+        balances.set(key, balance);
+        return {
+          ...movement,
+          quantity: Number(movement.quantity),
+          balance,
+        };
+      })
+      .reverse()
+      .slice(0, 100);
   }
 
   async stockValuation(tenantId: string) {

@@ -80,6 +80,7 @@ export default function Home() {
   const [stockMovements, setStockMovements] = useState<StockMovement[]>([]);
   const [stockValuation, setStockValuation] = useState<StockValuationRow[]>([]);
   const [warehouseStock, setWarehouseStock] = useState<WarehouseStockRow[]>([]);
+  const [stockLedgerFilter, setStockLedgerFilter] = useState({ itemId: '', warehouseId: '' });
   const [selectedTenantId, setSelectedTenantId] = useState('');
   const today = '2026-07-02';
   const nextYear = '2027-07-02';
@@ -158,6 +159,15 @@ export default function Home() {
     dateBs: '',
     reference: '',
   });
+  const [stockTransferForm, setStockTransferForm] = useState({
+    itemId: '',
+    fromWarehouseId: '',
+    toWarehouseId: '',
+    quantity: '',
+    dateAd: today,
+    dateBs: '',
+    reference: '',
+  });
   const [invoiceForm, setInvoiceForm] = useState({
     kind: 'sales',
     invoiceNo: '',
@@ -210,16 +220,21 @@ export default function Home() {
   }, []);
 
   const selectedTenant = data.tenants.find((tenant) => tenant.id === selectedTenantId) ?? data.tenants[0];
+  const defaultFiscalYear = fiscalYears.find((year) => year.id === selectedTenant?.defaultFiscalYearId);
   const activeLicense = selectedTenant?.licenses?.[0];
   const assetAccounts = accounts.filter((account) => account.type === 'ASSET' && account.active);
   const liabilityAccounts = accounts.filter((account) => account.type === 'LIABILITY' && account.active);
   const incomeAccounts = accounts.filter((account) => account.type === 'INCOME' && account.active);
   const expenseAccounts = accounts.filter((account) => account.type === 'EXPENSE' && account.active);
+  const activeItems = items.filter((item) => item.active);
+  const activeWarehouses = warehouses.filter((warehouse) => warehouse.active);
   const selectedInvoiceParty = invoiceForm.kind === 'sales' ? customers[0]?.id : vendors[0]?.id;
   const invoicePartyId = invoiceForm.partyId || selectedInvoiceParty || '';
-  const invoiceItemId = invoiceForm.itemId || items[0]?.id || '';
+  const invoiceItemId = invoiceForm.itemId || activeItems[0]?.id || '';
   const selectedInvoiceItem = items.find((item) => item.id === invoiceItemId);
-  const invoiceWarehouseId = invoiceForm.warehouseId || warehouses[0]?.id || '';
+  const invoiceWarehouseId = invoiceForm.warehouseId || activeWarehouses[0]?.id || '';
+  const invoiceAvailableQty =
+    warehouseStock.find((row) => row.itemId === invoiceItemId && row.warehouseId === invoiceWarehouseId)?.quantity ?? 0;
   const invoiceRate =
     invoiceForm.rate ||
     (invoiceForm.kind === 'sales' ? selectedInvoiceItem?.saleRate ?? '' : selectedInvoiceItem?.purchaseRate ?? '');
@@ -243,6 +258,8 @@ export default function Home() {
   const activeAccounts = accounts.filter((account) => account.active);
   const invoiceMissingReason = !selectedTenant?.defaultFiscalYearId
     ? 'Default fiscal year missing'
+    : defaultFiscalYear?.closed
+      ? `Default fiscal year ${defaultFiscalYear.label} is closed`
     : !invoiceForm.invoiceNo
       ? 'Enter invoice number'
       : !invoicePartyId
@@ -253,23 +270,30 @@ export default function Home() {
           ? 'Create or select an inventory item'
           : !invoiceWarehouseId
             ? 'Create or select a warehouse'
-            : !invoiceRate
-              ? 'Enter invoice rate'
-              : invoiceForm.kind === 'sales' && !receivableAccountId
-                ? 'Select receivable account'
-                : invoiceForm.kind === 'sales' && !salesAccountId
-                  ? 'Select sales account'
-                  : invoiceForm.kind === 'sales' && !vatPayableAccountId
-                    ? 'Select VAT payable account'
-                    : invoiceForm.kind === 'purchase' && !payableAccountId
-                      ? 'Select payable account'
-                      : invoiceForm.kind === 'purchase' && !purchaseAccountId
-                        ? 'Select purchase account'
-                        : invoiceForm.kind === 'purchase' && !vatReceivableAccountId
-                          ? 'Select VAT receivable account'
-                          : '';
+            : invoiceForm.kind === 'sales' && Number(invoiceForm.quantity) > invoiceAvailableQty
+              ? `Insufficient stock. Available ${invoiceAvailableQty.toLocaleString('en-NP', {
+                  minimumFractionDigits: 2,
+                  maximumFractionDigits: 2,
+                })}`
+              : !invoiceRate
+                ? 'Enter invoice rate'
+                : invoiceForm.kind === 'sales' && !receivableAccountId
+                  ? 'Select receivable account'
+                  : invoiceForm.kind === 'sales' && !salesAccountId
+                    ? 'Select sales account'
+                    : invoiceForm.kind === 'sales' && !vatPayableAccountId
+                      ? 'Select VAT payable account'
+                      : invoiceForm.kind === 'purchase' && !payableAccountId
+                        ? 'Select payable account'
+                        : invoiceForm.kind === 'purchase' && !purchaseAccountId
+                          ? 'Select purchase account'
+                          : invoiceForm.kind === 'purchase' && !vatReceivableAccountId
+                            ? 'Select VAT receivable account'
+                            : '';
   const settlementMissingReason = !selectedTenant?.defaultFiscalYearId
     ? 'Default fiscal year missing'
+    : defaultFiscalYear?.closed
+      ? `Default fiscal year ${defaultFiscalYear.label} is closed`
     : !settlementForm.voucherNo
       ? 'Enter voucher number'
       : !settlementForm.amount
@@ -283,6 +307,8 @@ export default function Home() {
               : '';
   const journalMissingReason = !selectedTenant?.defaultFiscalYearId
     ? 'Default fiscal year missing'
+    : defaultFiscalYear?.closed
+      ? `Default fiscal year ${defaultFiscalYear.label} is closed`
     : !journalForm.voucherNo
       ? 'Enter voucher number'
       : !journalForm.debitAccountId
@@ -296,8 +322,14 @@ export default function Home() {
               : Number(journalForm.amount) <= 0
                 ? 'Amount must be greater than zero'
                 : '';
-  const stockItemId = stockForm.itemId || items[0]?.id || '';
-  const stockWarehouseId = stockForm.warehouseId || warehouses[0]?.id || '';
+  const stockItemId = stockForm.itemId || activeItems[0]?.id || '';
+  const stockWarehouseId = stockForm.warehouseId || activeWarehouses[0]?.id || '';
+  const transferItemId = stockTransferForm.itemId || stockItemId;
+  const transferFromWarehouseId = stockTransferForm.fromWarehouseId || activeWarehouses[0]?.id || '';
+  const transferToWarehouseId =
+    stockTransferForm.toWarehouseId || activeWarehouses.find((warehouse) => warehouse.id !== transferFromWarehouseId)?.id || '';
+  const transferAvailableQty =
+    warehouseStock.find((row) => row.itemId === transferItemId && row.warehouseId === transferFromWarehouseId)?.quantity ?? 0;
   const stockMissingReason = !stockItemId
     ? 'Create or select an inventory item'
     : !stockWarehouseId
@@ -305,6 +337,24 @@ export default function Home() {
       : !stockForm.quantity
         ? 'Enter adjustment quantity'
         : '';
+  const stockTransferMissingReason = !transferItemId
+    ? 'Create or select an inventory item'
+    : !transferFromWarehouseId
+      ? 'Select source warehouse'
+      : !transferToWarehouseId
+        ? 'Create or select destination warehouse'
+        : transferFromWarehouseId === transferToWarehouseId
+          ? 'Transfer warehouses must be different'
+          : !stockTransferForm.quantity
+            ? 'Enter transfer quantity'
+            : Number(stockTransferForm.quantity) <= 0
+              ? 'Transfer quantity must be greater than zero'
+              : Number(stockTransferForm.quantity) > transferAvailableQty
+                ? `Insufficient stock. Available ${transferAvailableQty.toLocaleString('en-NP', {
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2,
+                  })}`
+                : '';
   const stockBalances = stockMovements.reduce((next, movement) => {
     next.set(movement.itemId, (next.get(movement.itemId) ?? 0) + Number(movement.quantity));
     return next;
@@ -398,6 +448,7 @@ export default function Home() {
         setStockMovements([]);
         setStockValuation([]);
         setWarehouseStock([]);
+        setStockLedgerFilter({ itemId: '', warehouseId: '' });
         setTenantUsers([]);
         setRoles([]);
         setPermissions([]);
@@ -436,20 +487,24 @@ export default function Home() {
     }
   }, []);
 
-  const loadInventory = useCallback(async (token: string, tenantId: string) => {
+  const loadInventory = useCallback(async (token: string, tenantId: string, itemId = '', warehouseId = '') => {
     if (!tenantId) {
       setItems([]);
       setWarehouses([]);
       setStockMovements([]);
       setStockValuation([]);
       setWarehouseStock([]);
+      setStockLedgerFilter({ itemId: '', warehouseId: '' });
       return;
     }
     try {
+      const stockLedgerQuery = new URLSearchParams({ tenantId });
+      if (itemId) stockLedgerQuery.set('itemId', itemId);
+      if (warehouseId) stockLedgerQuery.set('warehouseId', warehouseId);
       const [nextItems, nextWarehouses, nextStockMovements, nextStockValuation, nextWarehouseStock] = await Promise.all([
         apiRequest<InventoryItem[]>(`/api/inventory/items?tenantId=${encodeURIComponent(tenantId)}`, token),
         apiRequest<Warehouse[]>(`/api/inventory/warehouses?tenantId=${encodeURIComponent(tenantId)}`, token),
-        apiRequest<StockMovement[]>(`/api/inventory/stock-ledger?tenantId=${encodeURIComponent(tenantId)}`, token),
+        apiRequest<StockMovement[]>(`/api/inventory/stock-ledger?${stockLedgerQuery.toString()}`, token),
         apiRequest<StockValuationRow[]>(`/api/inventory/stock-valuation?tenantId=${encodeURIComponent(tenantId)}`, token),
         apiRequest<WarehouseStockRow[]>(`/api/inventory/warehouse-stock?tenantId=${encodeURIComponent(tenantId)}`, token),
       ]);
@@ -640,8 +695,10 @@ export default function Home() {
   }, [loadFiscalYears, selectedTenant?.id, session]);
 
   useEffect(() => {
-    if (session && selectedTenant?.id) void loadInventory(session.token, selectedTenant.id);
-  }, [loadInventory, selectedTenant?.id, session]);
+    if (session && selectedTenant?.id) {
+      void loadInventory(session.token, selectedTenant.id, stockLedgerFilter.itemId, stockLedgerFilter.warehouseId);
+    }
+  }, [loadInventory, selectedTenant?.id, session, stockLedgerFilter.itemId, stockLedgerFilter.warehouseId]);
 
   useEffect(() => {
     if (session && selectedTenant?.id) {
@@ -705,6 +762,7 @@ export default function Home() {
     setStockMovements([]);
     setStockValuation([]);
     setWarehouseStock([]);
+    setStockLedgerFilter({ itemId: '', warehouseId: '' });
     setTenantUsers([]);
     setRoles([]);
     setPermissions([]);
@@ -820,6 +878,25 @@ export default function Home() {
     }
   }
 
+  async function changeBranchStatus(branchId: string, active: boolean) {
+    if (!session || !selectedTenant) return;
+    setActionBusy(`branch-status-${branchId}`);
+    setError('');
+    setNotice('');
+    try {
+      await apiRequest(`/api/tenants/branches/${branchId}/${active ? 'activate' : 'deactivate'}`, session.token, {
+        method: 'PATCH',
+      });
+      await loadDashboard(session.token);
+      await loadReports(session.token, selectedTenant.id, selectedTenant.defaultFiscalYearId);
+      setNotice(active ? 'Branch activated' : 'Branch deactivated');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to update branch');
+    } finally {
+      setActionBusy('');
+    }
+  }
+
   async function createFiscalYear(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!session || !selectedTenant) return;
@@ -864,6 +941,33 @@ export default function Home() {
       setNotice('Default fiscal year updated');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to set fiscal year');
+    } finally {
+      setActionBusy('');
+    }
+  }
+
+  async function changeFiscalYearClosed(fiscalYearId: string, closed: boolean) {
+    if (!session || !selectedTenant) return;
+    const fiscalYear = fiscalYears.find((year) => year.id === fiscalYearId);
+    if (closed && !window.confirm(`Close fiscal year ${fiscalYear?.label ?? ''}? New postings will be blocked.`)) return;
+
+    setActionBusy(`fiscal-year-close-${fiscalYearId}`);
+    setError('');
+    setNotice('');
+    try {
+      await apiRequest(
+        `/api/tenants/${selectedTenant.id}/fiscal-years/${fiscalYearId}/${closed ? 'close' : 'reopen'}`,
+        session.token,
+        {
+          method: 'PATCH',
+        },
+      );
+      await loadDashboard(session.token);
+      await loadFiscalYears(session.token, selectedTenant.id);
+      await loadReports(session.token, selectedTenant.id, selectedTenant.defaultFiscalYearId);
+      setNotice(closed ? 'Fiscal year closed' : 'Fiscal year reopened');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to update fiscal year');
     } finally {
       setActionBusy('');
     }
@@ -1028,6 +1132,25 @@ export default function Home() {
     }
   }
 
+  async function changeAccountStatus(accountId: string, active: boolean) {
+    if (!session || !selectedTenant) return;
+    setActionBusy(`account-status-${accountId}`);
+    setError('');
+    setNotice('');
+    try {
+      await apiRequest(`/api/accounting/chart-of-accounts/${accountId}/${active ? 'activate' : 'deactivate'}`, session.token, {
+        method: 'PATCH',
+      });
+      await loadAccounts(session.token, selectedTenant.id);
+      await loadReports(session.token, selectedTenant.id, selectedTenant.defaultFiscalYearId);
+      setNotice(active ? 'Account activated' : 'Account deactivated');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to update account');
+    } finally {
+      setActionBusy('');
+    }
+  }
+
   async function createParty(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!session || !selectedTenant) return;
@@ -1078,7 +1201,7 @@ export default function Home() {
         }),
       });
       setItemForm({ sku: '', name: '', unit: 'pcs', saleRate: '0', purchaseRate: '0', vatRate: '13' });
-      await loadInventory(session.token, selectedTenant.id);
+      await loadInventory(session.token, selectedTenant.id, stockLedgerFilter.itemId, stockLedgerFilter.warehouseId);
       setNotice('Item created');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to create item');
@@ -1104,10 +1227,46 @@ export default function Home() {
         }),
       });
       setWarehouseForm({ code: '', name: '' });
-      await loadInventory(session.token, selectedTenant.id);
+      await loadInventory(session.token, selectedTenant.id, stockLedgerFilter.itemId, stockLedgerFilter.warehouseId);
       setNotice('Warehouse created');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to create warehouse');
+    } finally {
+      setActionBusy('');
+    }
+  }
+
+  async function changeItemStatus(itemId: string, active: boolean) {
+    if (!session || !selectedTenant) return;
+    setActionBusy(`item-status-${itemId}`);
+    setError('');
+    setNotice('');
+    try {
+      await apiRequest(`/api/inventory/items/${itemId}/${active ? 'activate' : 'deactivate'}`, session.token, {
+        method: 'PATCH',
+      });
+      await loadInventory(session.token, selectedTenant.id, stockLedgerFilter.itemId, stockLedgerFilter.warehouseId);
+      setNotice(active ? 'Item activated' : 'Item deactivated');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to update item');
+    } finally {
+      setActionBusy('');
+    }
+  }
+
+  async function changeWarehouseStatus(warehouseId: string, active: boolean) {
+    if (!session || !selectedTenant) return;
+    setActionBusy(`warehouse-status-${warehouseId}`);
+    setError('');
+    setNotice('');
+    try {
+      await apiRequest(`/api/inventory/warehouses/${warehouseId}/${active ? 'activate' : 'deactivate'}`, session.token, {
+        method: 'PATCH',
+      });
+      await loadInventory(session.token, selectedTenant.id, stockLedgerFilter.itemId, stockLedgerFilter.warehouseId);
+      setNotice(active ? 'Warehouse activated' : 'Warehouse deactivated');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to update warehouse');
     } finally {
       setActionBusy('');
     }
@@ -1138,10 +1297,45 @@ export default function Home() {
         }),
       });
       setStockForm((current) => ({ ...current, quantity: '', reference: '' }));
-      await loadInventory(session.token, selectedTenant.id);
+      await loadInventory(session.token, selectedTenant.id, stockLedgerFilter.itemId, stockLedgerFilter.warehouseId);
       setNotice('Stock adjustment posted');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to post stock adjustment');
+    } finally {
+      setActionBusy('');
+    }
+  }
+
+  async function createStockTransfer(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!session || !selectedTenant) return;
+    if (stockTransferMissingReason) {
+      setError(stockTransferMissingReason);
+      return;
+    }
+
+    setActionBusy('stock-transfer');
+    setError('');
+    setNotice('');
+    try {
+      await apiRequest('/api/inventory/stock-transfers', session.token, {
+        method: 'POST',
+        body: JSON.stringify({
+          tenantId: selectedTenant.id,
+          itemId: transferItemId,
+          fromWarehouseId: transferFromWarehouseId,
+          toWarehouseId: transferToWarehouseId,
+          quantity: Number(stockTransferForm.quantity),
+          dateAd: stockTransferForm.dateAd,
+          dateBs: stockTransferForm.dateBs || undefined,
+          reference: stockTransferForm.reference || undefined,
+        }),
+      });
+      setStockTransferForm((current) => ({ ...current, quantity: '', reference: '' }));
+      await loadInventory(session.token, selectedTenant.id, stockLedgerFilter.itemId, stockLedgerFilter.warehouseId);
+      setNotice('Stock transfer posted');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to post stock transfer');
     } finally {
       setActionBusy('');
     }
@@ -1200,7 +1394,7 @@ export default function Home() {
 
       setInvoiceForm((current) => ({ ...current, invoiceNo: '', quantity: '1' }));
       await loadReports(session.token, selectedTenant.id, selectedTenant.defaultFiscalYearId);
-      await loadInventory(session.token, selectedTenant.id);
+      await loadInventory(session.token, selectedTenant.id, stockLedgerFilter.itemId, stockLedgerFilter.warehouseId);
       setNotice(invoiceForm.kind === 'sales' ? 'Sales invoice posted' : 'Purchase invoice posted');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to post invoice');
@@ -1211,6 +1405,13 @@ export default function Home() {
 
   async function cancelInvoice(kind: 'sales' | 'purchase', invoiceId: string) {
     if (!session || !selectedTenant) return;
+    const invoice =
+      kind === 'sales'
+        ? salesInvoices.find((entry) => entry.id === invoiceId)
+        : purchaseInvoices.find((entry) => entry.id === invoiceId);
+    const invoiceLabel = invoice?.invoiceNo ? `${kind} invoice ${invoice.invoiceNo}` : `${kind} invoice`;
+    if (!window.confirm(`Cancel ${invoiceLabel}? This will post reversal accounting and stock entries.`)) return;
+
     setActionBusy(`invoice-cancel-${invoiceId}`);
     setError('');
     setNotice('');
@@ -1219,7 +1420,7 @@ export default function Home() {
         method: 'PATCH',
       });
       await loadReports(session.token, selectedTenant.id, selectedTenant.defaultFiscalYearId);
-      await loadInventory(session.token, selectedTenant.id);
+      await loadInventory(session.token, selectedTenant.id, stockLedgerFilter.itemId, stockLedgerFilter.warehouseId);
       setNotice(kind === 'sales' ? 'Sales invoice cancelled' : 'Purchase invoice cancelled');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to cancel invoice');
@@ -1526,6 +1727,7 @@ export default function Home() {
                 <th>Code</th>
                 <th>Address</th>
                 <th>Status</th>
+                <th>Action</th>
               </tr>
             </thead>
             <tbody>
@@ -1536,6 +1738,15 @@ export default function Home() {
                   <td>{branch.address ?? '-'}</td>
                   <td>
                     <span className={branch.active ? 'badge badge-ok' : 'badge'}>{branch.active ? 'ACTIVE' : 'INACTIVE'}</span>
+                  </td>
+                  <td>
+                    <button
+                      className="small-button"
+                      disabled={actionBusy === `branch-status-${branch.id}`}
+                      onClick={() => changeBranchStatus(branch.id, !branch.active)}
+                    >
+                      {actionBusy === `branch-status-${branch.id}` ? 'Updating' : branch.active ? 'Deactivate' : 'Activate'}
+                    </button>
                   </td>
                 </tr>
               ))}
@@ -1626,17 +1837,30 @@ export default function Home() {
                     {year.startBs} to {year.endBs}
                   </td>
                   <td>
-                    <span className={selectedTenant?.defaultFiscalYearId === year.id ? 'badge badge-ok' : 'badge'}>
-                      {selectedTenant?.defaultFiscalYearId === year.id ? 'DEFAULT' : year.closed ? 'CLOSED' : 'OPEN'}
-                    </span>
+                    {selectedTenant?.defaultFiscalYearId === year.id ? <span className="badge badge-ok">DEFAULT</span> : null}
+                    {selectedTenant?.defaultFiscalYearId === year.id ? ' ' : null}
+                    <span className={year.closed ? 'badge' : 'badge badge-ok'}>{year.closed ? 'CLOSED' : 'OPEN'}</span>
                   </td>
                   <td>
                     <button
                       className="small-button"
-                      disabled={selectedTenant?.defaultFiscalYearId === year.id || actionBusy === `fiscal-year-${year.id}`}
+                      disabled={
+                        year.closed ||
+                        selectedTenant?.defaultFiscalYearId === year.id ||
+                        actionBusy === `fiscal-year-${year.id}`
+                      }
+                      title={year.closed ? 'Reopen fiscal year before setting it as default' : 'Set as posting default'}
                       onClick={() => setDefaultFiscalYear(year.id)}
                     >
                       Set Default
+                    </button>
+                    {' '}
+                    <button
+                      className="small-button"
+                      disabled={actionBusy === `fiscal-year-close-${year.id}`}
+                      onClick={() => changeFiscalYearClosed(year.id, !year.closed)}
+                    >
+                      {actionBusy === `fiscal-year-close-${year.id}` ? 'Updating' : year.closed ? 'Reopen' : 'Close'}
                     </button>
                   </td>
                 </tr>
@@ -2115,6 +2339,7 @@ export default function Home() {
                 <th>Account</th>
                 <th>Type</th>
                 <th>Status</th>
+                <th>Action</th>
               </tr>
             </thead>
             <tbody>
@@ -2127,6 +2352,15 @@ export default function Home() {
                     <span className={account.active ? 'badge badge-ok' : 'badge'}>
                       {account.active ? 'ACTIVE' : 'INACTIVE'}
                     </span>
+                  </td>
+                  <td>
+                    <button
+                      className="small-button"
+                      disabled={actionBusy === `account-status-${account.id}`}
+                      onClick={() => changeAccountStatus(account.id, !account.active)}
+                    >
+                      {account.active ? 'Deactivate' : 'Activate'}
+                    </button>
                   </td>
                 </tr>
               ))}
@@ -2314,7 +2548,7 @@ export default function Home() {
                 }}
               >
                 <option value="">Select</option>
-                {items.map((item) => (
+                {activeItems.map((item) => (
                   <option key={item.id} value={item.id}>
                     {item.sku} - {item.name}
                   </option>
@@ -2329,7 +2563,7 @@ export default function Home() {
                 onChange={(event) => setInvoiceForm({ ...invoiceForm, warehouseId: event.target.value })}
               >
                 <option value="">Select</option>
-                {warehouses.map((warehouse) => (
+                {activeWarehouses.map((warehouse) => (
                   <option key={warehouse.id} value={warehouse.id}>
                     {warehouse.code} - {warehouse.name}
                   </option>
@@ -2435,7 +2669,7 @@ export default function Home() {
             <div className="form-actions">
               <button
                 className="primary-button"
-                disabled={actionBusy === 'invoice-create'}
+                disabled={Boolean(invoiceMissingReason) || actionBusy === 'invoice-create'}
                 type="submit"
                 title={invoiceMissingReason || 'Post invoice'}
               >
@@ -2534,7 +2768,7 @@ export default function Home() {
             <div className="form-actions">
               <button
                 className="primary-button"
-                disabled={actionBusy === 'settlement-create'}
+                disabled={Boolean(settlementMissingReason) || actionBusy === 'settlement-create'}
                 title={settlementMissingReason || 'Post voucher'}
                 type="submit"
               >
@@ -2621,7 +2855,7 @@ export default function Home() {
             <div className="form-actions">
               <button
                 className="primary-button"
-                disabled={actionBusy === 'journal-create'}
+                disabled={Boolean(journalMissingReason) || actionBusy === 'journal-create'}
                 title={journalMissingReason || 'Post journal voucher'}
                 type="submit"
               >
@@ -2754,7 +2988,7 @@ export default function Home() {
                       disabled={invoice.status === 'CANCELLED' || actionBusy === `invoice-cancel-${invoice.id}`}
                       onClick={() => cancelInvoice('sales', invoice.id)}
                     >
-                      Cancel
+                      {actionBusy === `invoice-cancel-${invoice.id}` ? 'Cancelling' : 'Cancel'}
                     </button>
                   </td>
                 </tr>
@@ -2789,7 +3023,7 @@ export default function Home() {
                       disabled={invoice.status === 'CANCELLED' || actionBusy === `invoice-cancel-${invoice.id}`}
                       onClick={() => cancelInvoice('purchase', invoice.id)}
                     >
-                      Cancel
+                      {actionBusy === `invoice-cancel-${invoice.id}` ? 'Cancelling' : 'Cancel'}
                     </button>
                   </td>
                 </tr>
@@ -3204,7 +3438,7 @@ export default function Home() {
               Item
               <select value={stockItemId} onChange={(event) => setStockForm({ ...stockForm, itemId: event.target.value })}>
                 <option value="">Select</option>
-                {items.map((item) => (
+                {activeItems.map((item) => (
                   <option key={item.id} value={item.id}>
                     {item.sku} - {item.name}
                   </option>
@@ -3218,7 +3452,7 @@ export default function Home() {
                 onChange={(event) => setStockForm({ ...stockForm, warehouseId: event.target.value })}
               >
                 <option value="">Select</option>
-                {warehouses.map((warehouse) => (
+                {activeWarehouses.map((warehouse) => (
                   <option key={warehouse.id} value={warehouse.id}>
                     {warehouse.code} - {warehouse.name}
                   </option>
@@ -3262,6 +3496,87 @@ export default function Home() {
           </form>
           {stockMissingReason ? <p className="muted form-help">{stockMissingReason}</p> : null}
 
+          <form className="form-grid form-grid-transfer" noValidate onSubmit={createStockTransfer}>
+            <label>
+              Item
+              <select
+                value={transferItemId}
+                onChange={(event) => setStockTransferForm({ ...stockTransferForm, itemId: event.target.value })}
+              >
+                <option value="">Select</option>
+                {activeItems.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.sku} - {item.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              From
+              <select
+                value={transferFromWarehouseId}
+                onChange={(event) => setStockTransferForm({ ...stockTransferForm, fromWarehouseId: event.target.value })}
+              >
+                <option value="">Select</option>
+                {activeWarehouses.map((warehouse) => (
+                  <option key={warehouse.id} value={warehouse.id}>
+                    {warehouse.code} - {warehouse.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              To
+              <select
+                value={transferToWarehouseId}
+                onChange={(event) => setStockTransferForm({ ...stockTransferForm, toWarehouseId: event.target.value })}
+              >
+                <option value="">Select</option>
+                {activeWarehouses.map((warehouse) => (
+                  <option key={warehouse.id} value={warehouse.id}>
+                    {warehouse.code} - {warehouse.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Qty
+              <input
+                min="0.001"
+                step="0.001"
+                type="number"
+                value={stockTransferForm.quantity}
+                onChange={(event) => setStockTransferForm({ ...stockTransferForm, quantity: event.target.value })}
+              />
+            </label>
+            <label>
+              Date A.D.
+              <input
+                type="date"
+                value={stockTransferForm.dateAd}
+                onChange={(event) => setStockTransferForm({ ...stockTransferForm, dateAd: event.target.value })}
+              />
+            </label>
+            <label>
+              Reference
+              <input
+                value={stockTransferForm.reference}
+                onChange={(event) => setStockTransferForm({ ...stockTransferForm, reference: event.target.value })}
+              />
+            </label>
+            <div className="form-actions">
+              <button
+                className="primary-button"
+                disabled={actionBusy === 'stock-transfer'}
+                title={stockTransferMissingReason || 'Post stock transfer'}
+                type="submit"
+              >
+                {actionBusy === 'stock-transfer' ? 'Posting...' : 'Transfer Stock'}
+              </button>
+            </div>
+          </form>
+          {stockTransferMissingReason ? <p className="muted form-help">{stockTransferMissingReason}</p> : null}
+
           <table className="table subtable">
             <thead>
               <tr>
@@ -3272,6 +3587,8 @@ export default function Home() {
                 <th>Sale</th>
                 <th>Purchase</th>
                 <th>VAT</th>
+                <th>Status</th>
+                <th>Action</th>
               </tr>
             </thead>
             <tbody>
@@ -3284,6 +3601,18 @@ export default function Home() {
                   <td>{item.saleRate}</td>
                   <td>{item.purchaseRate}</td>
                   <td>{item.vatRate}%</td>
+                  <td>
+                    <span className={item.active ? 'badge badge-ok' : 'badge'}>{item.active ? 'ACTIVE' : 'INACTIVE'}</span>
+                  </td>
+                  <td>
+                    <button
+                      className="small-button"
+                      disabled={actionBusy === `item-status-${item.id}`}
+                      onClick={() => changeItemStatus(item.id, !item.active)}
+                    >
+                      {item.active ? 'Deactivate' : 'Activate'}
+                    </button>
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -3353,6 +3682,7 @@ export default function Home() {
                 <th>Warehouse Code</th>
                 <th>Warehouse</th>
                 <th>Status</th>
+                <th>Action</th>
               </tr>
             </thead>
             <tbody>
@@ -3365,10 +3695,50 @@ export default function Home() {
                       {warehouse.active ? 'ACTIVE' : 'INACTIVE'}
                     </span>
                   </td>
+                  <td>
+                    <button
+                      className="small-button"
+                      disabled={actionBusy === `warehouse-status-${warehouse.id}`}
+                      onClick={() => changeWarehouseStatus(warehouse.id, !warehouse.active)}
+                    >
+                      {warehouse.active ? 'Deactivate' : 'Activate'}
+                    </button>
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
+
+          <div className="report-toolbar">
+            <label>
+              Stock Ledger Item
+              <select
+                value={stockLedgerFilter.itemId}
+                onChange={(event) => setStockLedgerFilter({ ...stockLedgerFilter, itemId: event.target.value })}
+              >
+                <option value="">All items</option>
+                {items.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.sku} - {item.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Warehouse
+              <select
+                value={stockLedgerFilter.warehouseId}
+                onChange={(event) => setStockLedgerFilter({ ...stockLedgerFilter, warehouseId: event.target.value })}
+              >
+                <option value="">All warehouses</option>
+                {warehouses.map((warehouse) => (
+                  <option key={warehouse.id} value={warehouse.id}>
+                    {warehouse.code} - {warehouse.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
 
           <table className="table subtable">
             <thead>
@@ -3378,6 +3748,7 @@ export default function Home() {
                 <th>Warehouse</th>
                 <th>Type</th>
                 <th>Qty</th>
+                <th>Balance</th>
                 <th>Reference</th>
               </tr>
             </thead>
@@ -3389,6 +3760,7 @@ export default function Home() {
                   <td>{movement.warehouse.code}</td>
                   <td>{movement.type}</td>
                   <td>{formatAmount(movement.quantity)}</td>
+                  <td>{formatAmount(movement.balance)}</td>
                   <td>{movement.reference ?? '-'}</td>
                 </tr>
               ))}
