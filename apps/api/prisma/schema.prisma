@@ -88,6 +88,7 @@ model Tenant {
   warehouses         Warehouse[]
   salesInvoices      SalesInvoice[]
   purchaseInvoices   PurchaseInvoice[]
+  posTerminals       PosTerminal[]
   auditLogs          AuditLog[]
 }
 
@@ -103,6 +104,19 @@ model Branch {
   tenant    Tenant   @relation(fields: [tenantId], references: [id])
 
   @@unique([tenantId, code])
+}
+
+model PosTerminal {
+  id         String   @id @default(cuid())
+  tenantId   String
+  terminalId String
+  active     Boolean  @default(true)
+  lastSeenAt DateTime @default(now())
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  tenant     Tenant   @relation(fields: [tenantId], references: [id])
+
+  @@unique([tenantId, terminalId])
 }
 
 model User {

@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import * as bcrypt from 'bcryptjs';
 import { AuditLogService } from '../audit/audit-log.service';
 import { PrismaService } from '../../database/prisma.service';
@@ -29,7 +29,22 @@ export class UsersService {
     });
   }
 
+  private async ensureUserLimit(tenantId: string) {
+    const [activeUsers, activeLicense] = await Promise.all([
+      this.prisma.user.count({ where: { tenantId, active: true, isSuperadmin: false } }),
+      this.prisma.tenantLicense.findFirst({
+        where: { tenantId, status: 'ACTIVE' },
+        include: { plan: true },
+        orderBy: { expiresAt: 'desc' },
+      }),
+    ]);
+    if (activeLicense && activeUsers >= activeLicense.plan.userLimit) {
+      throw new BadRequestException(`User limit reached for ${activeLicense.plan.name}`);
+    }
+  }
+
   async create(dto: CreateUserDto, actorId?: string) {
+    await this.ensureUserLimit(dto.tenantId);
     const passwordHash = await bcrypt.hash(dto.password, 10);
     const roleId =
       dto.roleId ||
@@ -82,6 +97,15 @@ export class UsersService {
   }
 
   async setStatus(id: string, active: boolean, actorId?: string) {
+    const existing = await this.prisma.user.findUnique({
+      where: { id },
+      select: { tenantId: true, active: true, isSuperadmin: true },
+    });
+    if (!existing) throw new BadRequestException('User not found');
+    if (active && !existing.active && existing.tenantId && !existing.isSuperadmin) {
+      await this.ensureUserLimit(existing.tenantId);
+    }
+
     const user = await this.prisma.user.update({
       where: { id },
       data: { active },

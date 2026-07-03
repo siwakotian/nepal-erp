@@ -19,6 +19,7 @@ import {
   ModuleCatalogItem,
   Party,
   Permission,
+  PosTerminal,
   PurchaseInvoice,
   Role,
   SalesInvoice,
@@ -80,6 +81,7 @@ export default function Home() {
   const [stockMovements, setStockMovements] = useState<StockMovement[]>([]);
   const [stockValuation, setStockValuation] = useState<StockValuationRow[]>([]);
   const [warehouseStock, setWarehouseStock] = useState<WarehouseStockRow[]>([]);
+  const [posTerminals, setPosTerminals] = useState<PosTerminal[]>([]);
   const [stockLedgerFilter, setStockLedgerFilter] = useState({ itemId: '', warehouseId: '' });
   const [selectedTenantId, setSelectedTenantId] = useState('');
   const today = '2026-07-02';
@@ -222,6 +224,13 @@ export default function Home() {
   const selectedTenant = data.tenants.find((tenant) => tenant.id === selectedTenantId) ?? data.tenants[0];
   const defaultFiscalYear = fiscalYears.find((year) => year.id === selectedTenant?.defaultFiscalYearId);
   const activeLicense = selectedTenant?.licenses?.[0];
+  const activeBranchCount = selectedTenant?.branches?.filter((branch) => branch.active).length ?? 0;
+  const branchLimit = activeLicense?.plan?.branchLimit;
+  const branchLimitReached = typeof branchLimit === 'number' && activeBranchCount >= branchLimit;
+  const activeUserCount = tenantUsers.filter((user) => user.active && !user.isSuperadmin).length;
+  const userLimit = activeLicense?.plan?.userLimit;
+  const userLimitReached = typeof userLimit === 'number' && activeUserCount >= userLimit;
+  const activePosTerminalCount = posTerminals.filter((terminal) => terminal.active).length;
   const assetAccounts = accounts.filter((account) => account.type === 'ASSET' && account.active);
   const liabilityAccounts = accounts.filter((account) => account.type === 'LIABILITY' && account.active);
   const incomeAccounts = accounts.filter((account) => account.type === 'INCOME' && account.active);
@@ -256,6 +265,28 @@ export default function Home() {
   const settlementReceivableAccountId = settlementForm.receivableAccountId || receivableAccountId;
   const settlementPayableAccountId = settlementForm.payableAccountId || payableAccountId;
   const activeAccounts = accounts.filter((account) => account.active);
+  const branchMissingReason = !selectedTenant
+    ? 'Select a company'
+    : branchLimitReached
+      ? `Branch limit reached. Active ${activeBranchCount} of ${branchLimit}`
+      : !branchForm.code
+        ? 'Enter branch code'
+        : !branchForm.name
+          ? 'Enter branch name'
+          : '';
+  const userMissingReason = !selectedTenant
+    ? 'Select a company'
+    : userLimitReached
+      ? `User limit reached. Active ${activeUserCount} of ${userLimit}`
+      : !userForm.fullName
+        ? 'Enter full name'
+        : !userForm.email
+          ? 'Enter email'
+          : !userForm.password
+            ? 'Enter password'
+            : userForm.password.length < 8
+              ? 'Password must be at least 8 characters'
+              : '';
   const invoiceMissingReason = !selectedTenant?.defaultFiscalYearId
     ? 'Default fiscal year missing'
     : defaultFiscalYear?.closed
@@ -448,6 +479,7 @@ export default function Home() {
         setStockMovements([]);
         setStockValuation([]);
         setWarehouseStock([]);
+        setPosTerminals([]);
         setStockLedgerFilter({ itemId: '', warehouseId: '' });
         setTenantUsers([]);
         setRoles([]);
@@ -568,6 +600,19 @@ export default function Home() {
       setFiscalYears(nextFiscalYears);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load fiscal years');
+    }
+  }, []);
+
+  const loadPosTerminals = useCallback(async (token: string, tenantId: string) => {
+    if (!tenantId) {
+      setPosTerminals([]);
+      return;
+    }
+    try {
+      const terminals = await apiRequest<PosTerminal[]>(`/api/pos/terminals?tenantId=${encodeURIComponent(tenantId)}`, token);
+      setPosTerminals(terminals);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to load POS terminals');
     }
   }, []);
 
@@ -695,6 +740,10 @@ export default function Home() {
   }, [loadFiscalYears, selectedTenant?.id, session]);
 
   useEffect(() => {
+    if (session && selectedTenant?.id) void loadPosTerminals(session.token, selectedTenant.id);
+  }, [loadPosTerminals, selectedTenant?.id, session]);
+
+  useEffect(() => {
     if (session && selectedTenant?.id) {
       void loadInventory(session.token, selectedTenant.id, stockLedgerFilter.itemId, stockLedgerFilter.warehouseId);
     }
@@ -762,6 +811,7 @@ export default function Home() {
     setStockMovements([]);
     setStockValuation([]);
     setWarehouseStock([]);
+    setPosTerminals([]);
     setStockLedgerFilter({ itemId: '', warehouseId: '' });
     setTenantUsers([]);
     setRoles([]);
@@ -853,6 +903,10 @@ export default function Home() {
   async function createBranch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!session || !selectedTenant) return;
+    if (branchMissingReason) {
+      setError(branchMissingReason);
+      return;
+    }
 
     setActionBusy('branch-create');
     setError('');
@@ -976,6 +1030,10 @@ export default function Home() {
   async function createUser(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!session || !selectedTenant) return;
+    if (userMissingReason) {
+      setError(userMissingReason);
+      return;
+    }
 
     setActionBusy('user-create');
     setError('');
@@ -1712,13 +1770,15 @@ export default function Home() {
             <div className="form-actions">
               <button
                 className="primary-button"
-                disabled={!selectedTenant || actionBusy === 'branch-create'}
+                disabled={Boolean(branchMissingReason) || actionBusy === 'branch-create'}
+                title={branchMissingReason || 'Create branch'}
                 type="submit"
               >
                 {actionBusy === 'branch-create' ? 'Creating...' : 'Create Branch'}
               </button>
             </div>
           </form>
+          {branchMissingReason ? <p className="muted form-help">{branchMissingReason}</p> : null}
 
           <table className="table subtable">
             <thead>
@@ -1742,7 +1802,10 @@ export default function Home() {
                   <td>
                     <button
                       className="small-button"
-                      disabled={actionBusy === `branch-status-${branch.id}`}
+                      disabled={
+                        actionBusy === `branch-status-${branch.id}` || (!branch.active && branchLimitReached)
+                      }
+                      title={!branch.active && branchLimitReached ? 'Branch limit reached' : 'Update branch status'}
                       onClick={() => changeBranchStatus(branch.id, !branch.active)}
                     >
                       {actionBusy === `branch-status-${branch.id}` ? 'Updating' : branch.active ? 'Deactivate' : 'Activate'}
@@ -1921,13 +1984,15 @@ export default function Home() {
             <div className="form-actions">
               <button
                 className="primary-button"
-                disabled={!selectedTenant || actionBusy === 'user-create'}
+                disabled={Boolean(userMissingReason) || actionBusy === 'user-create'}
+                title={userMissingReason || 'Create user'}
                 type="submit"
               >
                 {actionBusy === 'user-create' ? 'Creating...' : 'Create User'}
               </button>
             </div>
           </form>
+          {userMissingReason ? <p className="muted form-help">{userMissingReason}</p> : null}
 
           <form className="form-grid form-grid-role" onSubmit={createRole}>
             <label>
@@ -2027,7 +2092,8 @@ export default function Home() {
                   <td>
                     <button
                       className="small-button"
-                      disabled={actionBusy === `user-status-${user.id}`}
+                      disabled={actionBusy === `user-status-${user.id}` || (!user.active && userLimitReached)}
+                      title={!user.active && userLimitReached ? 'User limit reached' : 'Update user status'}
                       onClick={() => changeUserStatus(user.id, !user.active)}
                     >
                       {user.active ? 'Deactivate' : 'Activate'}
@@ -2167,7 +2233,9 @@ export default function Home() {
               <tr>
                 <td><PackageCheck size={16} /> POS Terminals</td>
                 <td>{activeLicense?.plan?.posTerminalLimit ?? '-'}</td>
-                <td className="status">Offline sync ready</td>
+                <td className="status">
+                  {activePosTerminalCount} active / {activeLicense?.plan?.posTerminalLimit ?? '-'} allowed
+                </td>
                 <td>License</td>
               </tr>
               <tr>

@@ -288,6 +288,16 @@ export interface WarehouseStockRow {
   quantity: number;
 }
 
+export interface PosTerminal {
+  id: string;
+  tenantId: string;
+  terminalId: string;
+  active: boolean;
+  lastSeenAt: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface Role {
   id: string;
   tenantId?: string | null;

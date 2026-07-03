@@ -213,6 +213,19 @@ export class TenantsService {
   async setBranchStatus(id: string, active: boolean, actorId?: string) {
     const branch = await this.prisma.branch.findUnique({ where: { id } });
     if (!branch) throw new BadRequestException('Branch not found');
+    if (active && !branch.active) {
+      const [activeBranches, activeLicense] = await Promise.all([
+        this.prisma.branch.count({ where: { tenantId: branch.tenantId, active: true } }),
+        this.prisma.tenantLicense.findFirst({
+          where: { tenantId: branch.tenantId, status: 'ACTIVE' },
+          include: { plan: true },
+          orderBy: { expiresAt: 'desc' },
+        }),
+      ]);
+      if (activeLicense && activeBranches >= activeLicense.plan.branchLimit) {
+        throw new BadRequestException(`Branch limit reached for ${activeLicense.plan.name}`);
+      }
+    }
     if (!active && branch.active) {
       const activeBranches = await this.prisma.branch.count({ where: { tenantId: branch.tenantId, active: true } });
       if (activeBranches <= 1) throw new BadRequestException('At least one active branch is required');

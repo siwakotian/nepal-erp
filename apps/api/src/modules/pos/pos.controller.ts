@@ -1,4 +1,4 @@
-import { Body, Controller, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Post, Query, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequireModule } from '../../common/decorators/module-key.decorator';
@@ -15,6 +15,12 @@ import { PosService } from './pos.service';
 @Controller('pos')
 export class PosController {
   constructor(private readonly pos: PosService) {}
+
+  @Get('terminals')
+  @Permissions('pos.sync')
+  terminals(@Query('tenantId') tenantId: string) {
+    return this.pos.terminals(tenantId);
+  }
 
   @Post('sync')
   @Permissions('pos.sync')
