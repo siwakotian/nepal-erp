@@ -2,6 +2,7 @@ import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/com
 import { AccountType } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 import { AuditLogService } from '../audit/audit-log.service';
+import { LicenseStatusService } from '../../common/services/license-status.service';
 import { PrismaService } from '../../database/prisma.service';
 import { CreateBranchDto } from './dto/create-branch.dto';
 import { CreateFiscalYearDto } from './dto/create-fiscal-year.dto';
@@ -23,6 +24,7 @@ export class TenantsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditLogService,
+    private readonly licenseStatus: LicenseStatusService,
   ) {}
 
   async list(tenantId?: string) {
@@ -30,6 +32,7 @@ export class TenantsService {
     const tenants = await this.prisma.tenant.findMany({ where, select: { id: true } });
     for (const tenant of tenants) {
       await this.ensureTenantStarterData(tenant.id);
+      await this.licenseStatus.refreshTenantLicenses(tenant.id);
     }
 
     return this.prisma.tenant.findMany({

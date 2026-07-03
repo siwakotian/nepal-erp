@@ -1,10 +1,15 @@
 import { CanActivate, ExecutionContext, ForbiddenException, Injectable } from '@nestjs/common';
+import { LicenseStatus } from '@prisma/client';
+import { LicenseStatusService } from '../services/license-status.service';
 import { PrismaService } from '../../database/prisma.service';
 import { RequestUser } from '../types/request-user';
 
 @Injectable()
 export class LicenseGuard implements CanActivate {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly licenseStatus: LicenseStatusService,
+  ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<{ user?: RequestUser }>();
@@ -14,32 +19,15 @@ export class LicenseGuard implements CanActivate {
     const license = await this.prisma.tenantLicense.findFirst({
       where: {
         tenantId: user.tenantId,
-        status: { in: ['ACTIVE', 'GRACE'] },
+        status: { in: [LicenseStatus.ACTIVE, LicenseStatus.GRACE] },
       },
       include: { plan: true },
       orderBy: { expiresAt: 'desc' },
     });
     if (!license) throw new ForbiddenException('Active license required');
 
-    const now = new Date();
-    if (license.expiresAt > now) return true;
-
-    const graceUntil = new Date(license.expiresAt);
-    graceUntil.setDate(graceUntil.getDate() + license.plan.gracePeriodDays);
-    if (graceUntil > now) {
-      if (license.status !== 'GRACE') {
-        await this.prisma.tenantLicense.update({
-          where: { id: license.id },
-          data: { status: 'GRACE' },
-        });
-      }
-      return true;
-    }
-
-    await this.prisma.tenantLicense.update({
-      where: { id: license.id },
-      data: { status: 'EXPIRED' },
-    });
+    const refreshed = await this.licenseStatus.refreshLicense(license);
+    if ([LicenseStatus.ACTIVE, LicenseStatus.GRACE].includes(refreshed.status)) return true;
     throw new ForbiddenException('License expired');
   }
 }
