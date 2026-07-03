@@ -87,9 +87,19 @@ export class AccountingService {
   }
 
   async createJournal(dto: CreateJournalEntryDto, actorId?: string) {
+    if (dto.lines.length < 2) throw new BadRequestException('Journal entry needs at least two lines');
     const debit = dto.lines.reduce((sum, line) => sum + Number(line.debit), 0);
     const credit = dto.lines.reduce((sum, line) => sum + Number(line.credit), 0);
-    if (debit !== credit) throw new BadRequestException('Journal entry must balance');
+    for (const line of dto.lines) {
+      const lineDebit = Number(line.debit);
+      const lineCredit = Number(line.credit);
+      if (lineDebit < 0 || lineCredit < 0) throw new BadRequestException('Journal line amounts cannot be negative');
+      if (lineDebit === 0 && lineCredit === 0) throw new BadRequestException('Journal line amount is required');
+      if (lineDebit > 0 && lineCredit > 0) throw new BadRequestException('Journal line cannot have both debit and credit');
+      if (lineDebit > 0 && !line.debitAccountId) throw new BadRequestException('Debit account is required');
+      if (lineCredit > 0 && !line.creditAccountId) throw new BadRequestException('Credit account is required');
+    }
+    if (Math.abs(debit - credit) > 0.005) throw new BadRequestException('Journal entry must balance');
 
     const entry = await this.prisma.journalEntry.create({
       data: {
@@ -497,6 +507,48 @@ export class AccountingService {
     });
   }
 
+  async journalRegister(tenantId: string, fiscalYearId?: string) {
+    const entries = await this.prisma.journalEntry.findMany({
+      where: {
+        tenantId,
+        ...(fiscalYearId ? { fiscalYearId } : {}),
+      },
+      include: {
+        lines: {
+          include: {
+            debitAccount: true,
+            creditAccount: true,
+          },
+        },
+      },
+      orderBy: [{ dateAd: 'desc' }, { voucherNo: 'desc' }],
+      take: 100,
+    });
+
+    return entries.map((entry) => ({
+      id: entry.id,
+      voucherNo: entry.voucherNo,
+      dateAd: entry.dateAd,
+      dateBs: entry.dateBs,
+      source: entry.source,
+      narration: entry.narration,
+      posted: entry.posted,
+      debit: entry.lines.reduce((sum, line) => sum + Number(line.debit), 0),
+      credit: entry.lines.reduce((sum, line) => sum + Number(line.credit), 0),
+      lines: entry.lines.map((line) => ({
+        id: line.id,
+        debit: Number(line.debit),
+        credit: Number(line.credit),
+        memo: line.memo,
+        account: line.debitAccount
+          ? { id: line.debitAccount.id, code: line.debitAccount.code, name: line.debitAccount.name }
+          : line.creditAccount
+            ? { id: line.creditAccount.id, code: line.creditAccount.code, name: line.creditAccount.name }
+            : null,
+      })),
+    }));
+  }
+
   salesInvoices(tenantId: string) {
     return this.prisma.salesInvoice.findMany({
       where: { tenantId },
@@ -563,7 +615,7 @@ export class AccountingService {
     }));
   }
 
-  async trialBalance(tenantId: string, fiscalYearId: string) {
+  private async accountBalances(tenantId: string, fiscalYearId: string) {
     const accounts = await this.prisma.chartOfAccount.findMany({
       where: { tenantId },
       orderBy: [{ code: 'asc' }],
@@ -606,5 +658,106 @@ export class AccountingService {
         };
       })
       .filter((row) => row.debit !== 0 || row.credit !== 0);
+  }
+
+  async trialBalance(tenantId: string, fiscalYearId: string) {
+    return this.accountBalances(tenantId, fiscalYearId);
+  }
+
+  async financialStatements(tenantId: string, fiscalYearId: string) {
+    const balances = await this.accountBalances(tenantId, fiscalYearId);
+    const profitAndLossRows = balances
+      .filter((row) => row.type === 'INCOME' || row.type === 'EXPENSE')
+      .map((row) => ({
+        ...row,
+        amount: row.type === 'INCOME' ? row.credit - row.debit : row.debit - row.credit,
+      }));
+    const balanceSheetRows = balances
+      .filter((row) => row.type === 'ASSET' || row.type === 'LIABILITY' || row.type === 'EQUITY')
+      .map((row) => ({
+        ...row,
+        amount: row.type === 'ASSET' ? row.debit - row.credit : row.credit - row.debit,
+      }));
+
+    const income = profitAndLossRows
+      .filter((row) => row.type === 'INCOME')
+      .reduce((sum, row) => sum + row.amount, 0);
+    const expense = profitAndLossRows
+      .filter((row) => row.type === 'EXPENSE')
+      .reduce((sum, row) => sum + row.amount, 0);
+    const assets = balanceSheetRows
+      .filter((row) => row.type === 'ASSET')
+      .reduce((sum, row) => sum + row.amount, 0);
+    const liabilities = balanceSheetRows
+      .filter((row) => row.type === 'LIABILITY')
+      .reduce((sum, row) => sum + row.amount, 0);
+    const equity = balanceSheetRows
+      .filter((row) => row.type === 'EQUITY')
+      .reduce((sum, row) => sum + row.amount, 0);
+
+    return {
+      profitAndLoss: {
+        rows: profitAndLossRows,
+        totals: {
+          income,
+          expense,
+          netProfit: income - expense,
+        },
+      },
+      balanceSheet: {
+        rows: balanceSheetRows,
+        totals: {
+          assets,
+          liabilities,
+          equity,
+          retainedEarnings: income - expense,
+          liabilitiesAndEquity: liabilities + equity + income - expense,
+        },
+      },
+    };
+  }
+
+  async generalLedger(tenantId: string, fiscalYearId: string, accountId: string) {
+    const lines = await this.prisma.journalEntryLine.findMany({
+      where: {
+        tenantId,
+        OR: [{ debitAccountId: accountId }, { creditAccountId: accountId }],
+        journalEntry: { fiscalYearId },
+      },
+      include: {
+        journalEntry: true,
+        debitAccount: true,
+        creditAccount: true,
+      },
+      orderBy: [{ journalEntry: { dateAd: 'asc' } }, { id: 'asc' }],
+    });
+
+    let balance = 0;
+    return lines.map((line) => {
+      const debit = Number(line.debit);
+      const credit = Number(line.credit);
+      balance += debit - credit;
+      return {
+        id: line.id,
+        journalEntryId: line.journalEntryId,
+        voucherNo: line.journalEntry.voucherNo,
+        dateAd: line.journalEntry.dateAd,
+        dateBs: line.journalEntry.dateBs,
+        source: line.journalEntry.source,
+        narration: line.journalEntry.narration,
+        memo: line.memo,
+        debit,
+        credit,
+        balance,
+        oppositeAccount:
+          line.debitAccountId === accountId
+            ? line.creditAccount
+              ? { id: line.creditAccount.id, code: line.creditAccount.code, name: line.creditAccount.name }
+              : null
+            : line.debitAccount
+              ? { id: line.debitAccount.id, code: line.debitAccount.code, name: line.debitAccount.name }
+              : null,
+      };
+    });
   }
 }

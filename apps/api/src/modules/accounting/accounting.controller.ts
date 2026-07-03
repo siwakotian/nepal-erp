@@ -63,6 +63,12 @@ export class AccountingController {
     return this.accounting.createJournal(dto, user.sub);
   }
 
+  @Get('journals')
+  @Permissions('accounting.reports.read')
+  journalRegister(@Query('tenantId') tenantId: string, @Query('fiscalYearId') fiscalYearId?: string) {
+    return this.accounting.journalRegister(tenantId, fiscalYearId);
+  }
+
   @Post('sales-invoices')
   @Permissions('accounting.sales.create')
   createSalesInvoice(@Body() dto: CreateSalesInvoiceDto, @CurrentUser() user: RequestUser) {
@@ -139,5 +145,21 @@ export class AccountingController {
   @Permissions('accounting.reports.read')
   trialBalance(@Query('tenantId') tenantId: string, @Query('fiscalYearId') fiscalYearId: string) {
     return this.accounting.trialBalance(tenantId, fiscalYearId);
+  }
+
+  @Get('financial-statements')
+  @Permissions('accounting.reports.read')
+  financialStatements(@Query('tenantId') tenantId: string, @Query('fiscalYearId') fiscalYearId: string) {
+    return this.accounting.financialStatements(tenantId, fiscalYearId);
+  }
+
+  @Get('general-ledger')
+  @Permissions('accounting.reports.read')
+  generalLedger(
+    @Query('tenantId') tenantId: string,
+    @Query('fiscalYearId') fiscalYearId: string,
+    @Query('accountId') accountId: string,
+  ) {
+    return this.accounting.generalLedger(tenantId, fiscalYearId, accountId);
   }
 }

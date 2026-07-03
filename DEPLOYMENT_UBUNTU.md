@@ -272,7 +272,11 @@ The Developer Panel includes live controls for:
 - creating and reviewing VAT/PAN customer and vendor records
 - posting one-line sales and purchase invoices into accounting journals
 - posting customer receipts and vendor payments into accounting journals
+- posting manual journal vouchers into accounting journals
+- reviewing the journal voucher register
 - reviewing posted sales/purchase invoices and trial balance reports
+- reviewing Profit & Loss and Balance Sheet summaries
+- reviewing account-level general ledger drill-down
 - reviewing sales and purchase VAT book summaries
 - reviewing recent audit activity for tenant operations
 - creating tenant users and assigning roles

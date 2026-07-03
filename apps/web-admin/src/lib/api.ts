@@ -157,6 +157,65 @@ export interface TrialBalanceRow {
   balance: number;
 }
 
+export interface FinancialStatementRow extends TrialBalanceRow {
+  amount: number;
+}
+
+export interface FinancialStatements {
+  profitAndLoss: {
+    rows: FinancialStatementRow[];
+    totals: {
+      income: number;
+      expense: number;
+      netProfit: number;
+    };
+  };
+  balanceSheet: {
+    rows: FinancialStatementRow[];
+    totals: {
+      assets: number;
+      liabilities: number;
+      equity: number;
+      retainedEarnings: number;
+      liabilitiesAndEquity: number;
+    };
+  };
+}
+
+export interface GeneralLedgerLine {
+  id: string;
+  journalEntryId: string;
+  voucherNo: string;
+  dateAd: string;
+  dateBs?: string | null;
+  source: string;
+  narration?: string | null;
+  memo?: string | null;
+  debit: number;
+  credit: number;
+  balance: number;
+  oppositeAccount?: { id: string; code: string; name: string } | null;
+}
+
+export interface JournalRegisterEntry {
+  id: string;
+  voucherNo: string;
+  dateAd: string;
+  dateBs?: string | null;
+  source: string;
+  narration?: string | null;
+  posted: boolean;
+  debit: number;
+  credit: number;
+  lines: Array<{
+    id: string;
+    debit: number;
+    credit: number;
+    memo?: string | null;
+    account?: { id: string; code: string; name: string } | null;
+  }>;
+}
+
 export interface SettlementVoucher {
   id: string;
   voucherNo: string;

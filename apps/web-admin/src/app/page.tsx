@@ -8,8 +8,11 @@ import {
   apiRequest,
   AuditLogEntry,
   ChartAccount,
+  FinancialStatements,
   FiscalYear,
+  GeneralLedgerLine,
   InventoryItem,
+  JournalRegisterEntry,
   LicensePlan,
   LoginResponse,
   ModuleCatalogItem,
@@ -61,6 +64,9 @@ export default function Home() {
   const [purchaseVatBook, setPurchaseVatBook] = useState<VatBookRow[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
   const [trialBalance, setTrialBalance] = useState<TrialBalanceRow[]>([]);
+  const [financialStatements, setFinancialStatements] = useState<FinancialStatements | null>(null);
+  const [generalLedger, setGeneralLedger] = useState<GeneralLedgerLine[]>([]);
+  const [journalRegister, setJournalRegister] = useState<JournalRegisterEntry[]>([]);
   const [tenantUsers, setTenantUsers] = useState<TenantUser[]>([]);
   const [roles, setRoles] = useState<Role[]>([]);
   const [permissions, setPermissions] = useState<Permission[]>([]);
@@ -117,6 +123,7 @@ export default function Home() {
     name: '',
     type: 'ASSET',
   });
+  const [ledgerAccountId, setLedgerAccountId] = useState('');
   const [partyForm, setPartyForm] = useState({
     kind: 'customer',
     name: '',
@@ -173,6 +180,16 @@ export default function Home() {
     payableAccountId: '',
     narration: '',
   });
+  const [journalForm, setJournalForm] = useState({
+    voucherNo: '',
+    dateAd: today,
+    dateBs: '',
+    debitAccountId: '',
+    creditAccountId: '',
+    amount: '',
+    narration: '',
+    memo: '',
+  });
   const [loading, setLoading] = useState(false);
   const [actionBusy, setActionBusy] = useState('');
   const [error, setError] = useState('');
@@ -215,6 +232,7 @@ export default function Home() {
     '';
   const settlementReceivableAccountId = settlementForm.receivableAccountId || receivableAccountId;
   const settlementPayableAccountId = settlementForm.payableAccountId || payableAccountId;
+  const activeAccounts = accounts.filter((account) => account.active);
   const invoiceMissingReason = !selectedTenant?.defaultFiscalYearId
     ? 'Default fiscal year missing'
     : !invoiceForm.invoiceNo
@@ -253,6 +271,21 @@ export default function Home() {
             : settlementForm.kind === 'payment' && !settlementPayableAccountId
               ? 'Select payable account'
               : '';
+  const journalMissingReason = !selectedTenant?.defaultFiscalYearId
+    ? 'Default fiscal year missing'
+    : !journalForm.voucherNo
+      ? 'Enter voucher number'
+      : !journalForm.debitAccountId
+        ? 'Select debit account'
+        : !journalForm.creditAccountId
+          ? 'Select credit account'
+          : journalForm.debitAccountId === journalForm.creditAccountId
+            ? 'Debit and credit accounts must be different'
+            : !journalForm.amount
+              ? 'Enter amount'
+              : Number(journalForm.amount) <= 0
+                ? 'Amount must be greater than zero'
+                : '';
   const stockItemId = stockForm.itemId || items[0]?.id || '';
   const stockWarehouseId = stockForm.warehouseId || warehouses[0]?.id || '';
   const stockMissingReason = !stockItemId
@@ -284,6 +317,15 @@ export default function Home() {
   );
   const trialDebitTotal = trialBalance.reduce((sum, row) => sum + row.debit, 0);
   const trialCreditTotal = trialBalance.reduce((sum, row) => sum + row.credit, 0);
+  const ledgerDebitTotal = generalLedger.reduce((sum, line) => sum + line.debit, 0);
+  const ledgerCreditTotal = generalLedger.reduce((sum, line) => sum + line.credit, 0);
+  const statementTotals = financialStatements ?? {
+    profitAndLoss: { rows: [], totals: { income: 0, expense: 0, netProfit: 0 } },
+    balanceSheet: {
+      rows: [],
+      totals: { assets: 0, liabilities: 0, equity: 0, retainedEarnings: 0, liabilitiesAndEquity: 0 },
+    },
+  };
   const formatAmount = (value: string | number) =>
     Number(value).toLocaleString('en-NP', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -335,6 +377,10 @@ export default function Home() {
         setPurchaseVatBook([]);
         setAuditLogs([]);
         setTrialBalance([]);
+        setFinancialStatements(null);
+        setGeneralLedger([]);
+        setJournalRegister([]);
+        setLedgerAccountId('');
         setStockMovements([]);
         setTenantUsers([]);
         setRoles([]);
@@ -357,6 +403,7 @@ export default function Home() {
   const loadAccounts = useCallback(async (token: string, tenantId: string) => {
     if (!tenantId) {
       setAccounts([]);
+      setLedgerAccountId('');
       return;
     }
     try {
@@ -365,6 +412,9 @@ export default function Home() {
         token,
       );
       setAccounts(nextAccounts);
+      setLedgerAccountId((current) =>
+        nextAccounts.some((account) => account.id === current) ? current : nextAccounts[0]?.id || '',
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load chart of accounts');
     }
@@ -454,6 +504,9 @@ export default function Home() {
       setPurchaseVatBook([]);
       setAuditLogs([]);
       setTrialBalance([]);
+      setFinancialStatements(null);
+      setGeneralLedger([]);
+      setJournalRegister([]);
       return;
     }
     try {
@@ -461,6 +514,8 @@ export default function Home() {
         nextSalesInvoices,
         nextPurchaseInvoices,
         nextTrialBalance,
+        nextFinancialStatements,
+        nextJournalRegister,
         nextSalesVatBook,
         nextPurchaseVatBook,
         nextAuditLogs,
@@ -470,6 +525,22 @@ export default function Home() {
         fiscalYearId
           ? apiRequest<TrialBalanceRow[]>(
               `/api/accounting/trial-balance?tenantId=${encodeURIComponent(tenantId)}&fiscalYearId=${encodeURIComponent(
+                fiscalYearId,
+              )}`,
+              token,
+            )
+          : Promise.resolve([]),
+        fiscalYearId
+          ? apiRequest<FinancialStatements>(
+              `/api/accounting/financial-statements?tenantId=${encodeURIComponent(
+                tenantId,
+              )}&fiscalYearId=${encodeURIComponent(fiscalYearId)}`,
+              token,
+            )
+          : Promise.resolve(null),
+        fiscalYearId
+          ? apiRequest<JournalRegisterEntry[]>(
+              `/api/accounting/journals?tenantId=${encodeURIComponent(tenantId)}&fiscalYearId=${encodeURIComponent(
                 fiscalYearId,
               )}`,
               token,
@@ -491,10 +562,33 @@ export default function Home() {
       setPurchaseVatBook(nextPurchaseVatBook);
       setAuditLogs(nextAuditLogs);
       setTrialBalance(nextTrialBalance);
+      setFinancialStatements(nextFinancialStatements);
+      setJournalRegister(nextJournalRegister);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load reports');
     }
   }, []);
+
+  const loadGeneralLedger = useCallback(
+    async (token: string, tenantId: string, fiscalYearId?: string | null, accountId?: string) => {
+      if (!tenantId || !fiscalYearId || !accountId) {
+        setGeneralLedger([]);
+        return;
+      }
+      try {
+        const lines = await apiRequest<GeneralLedgerLine[]>(
+          `/api/accounting/general-ledger?tenantId=${encodeURIComponent(tenantId)}&fiscalYearId=${encodeURIComponent(
+            fiscalYearId,
+          )}&accountId=${encodeURIComponent(accountId)}`,
+          token,
+        );
+        setGeneralLedger(lines);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Unable to load general ledger');
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
     if (session && selectedTenant?.id) void loadAccounts(session.token, selectedTenant.id);
@@ -521,6 +615,14 @@ export default function Home() {
       void loadReports(session.token, selectedTenant.id, selectedTenant.defaultFiscalYearId);
     }
   }, [loadReports, selectedTenant?.defaultFiscalYearId, selectedTenant?.id, session]);
+
+  useEffect(() => {
+    if (session && selectedTenant?.id && selectedTenant.defaultFiscalYearId && ledgerAccountId) {
+      void loadGeneralLedger(session.token, selectedTenant.id, selectedTenant.defaultFiscalYearId, ledgerAccountId);
+    } else {
+      setGeneralLedger([]);
+    }
+  }, [ledgerAccountId, loadGeneralLedger, selectedTenant?.defaultFiscalYearId, selectedTenant?.id, session]);
 
   async function login(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -560,6 +662,10 @@ export default function Home() {
     setPurchaseVatBook([]);
     setAuditLogs([]);
     setTrialBalance([]);
+    setFinancialStatements(null);
+    setGeneralLedger([]);
+    setJournalRegister([]);
+    setLedgerAccountId('');
     setItems([]);
     setWarehouses([]);
     setStockMovements([]);
@@ -1130,6 +1236,55 @@ export default function Home() {
       setNotice(settlementForm.kind === 'receipt' ? 'Receipt posted' : 'Payment posted');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to post settlement');
+    } finally {
+      setActionBusy('');
+    }
+  }
+
+  async function createJournal(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!session || !selectedTenant) return;
+    if (journalMissingReason) {
+      setError(journalMissingReason);
+      return;
+    }
+
+    setActionBusy('journal-create');
+    setError('');
+    setNotice('');
+    try {
+      await apiRequest('/api/accounting/journals', session.token, {
+        method: 'POST',
+        body: JSON.stringify({
+          tenantId: selectedTenant.id,
+          fiscalYearId: selectedTenant.defaultFiscalYearId,
+          voucherNo: journalForm.voucherNo,
+          dateAd: journalForm.dateAd,
+          dateBs: journalForm.dateBs || undefined,
+          narration: journalForm.narration || undefined,
+          lines: [
+            {
+              debitAccountId: journalForm.debitAccountId,
+              debit: Number(journalForm.amount),
+              credit: 0,
+              memo: journalForm.memo || undefined,
+            },
+            {
+              creditAccountId: journalForm.creditAccountId,
+              debit: 0,
+              credit: Number(journalForm.amount),
+              memo: journalForm.memo || undefined,
+            },
+          ],
+        }),
+      });
+
+      setJournalForm((current) => ({ ...current, voucherNo: '', amount: '', narration: '', memo: '' }));
+      await loadReports(session.token, selectedTenant.id, selectedTenant.defaultFiscalYearId);
+      await loadGeneralLedger(session.token, selectedTenant.id, selectedTenant.defaultFiscalYearId, ledgerAccountId);
+      setNotice('Journal voucher posted');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to post journal voucher');
     } finally {
       setActionBusy('');
     }
@@ -2339,6 +2494,93 @@ export default function Home() {
         <section className="section-block">
           <div className="section-heading">
             <div>
+              <h2>Journal Voucher</h2>
+              <p className="muted">Post manual debit and credit adjustments into the selected fiscal year.</p>
+            </div>
+          </div>
+
+          <form className="form-grid form-grid-journal" noValidate onSubmit={createJournal}>
+            <label>
+              Voucher No.
+              <input
+                value={journalForm.voucherNo}
+                onChange={(event) => setJournalForm({ ...journalForm, voucherNo: event.target.value })}
+              />
+            </label>
+            <label>
+              Date A.D.
+              <input
+                type="date"
+                value={journalForm.dateAd}
+                onChange={(event) => setJournalForm({ ...journalForm, dateAd: event.target.value })}
+              />
+            </label>
+            <label>
+              Debit A/C
+              <select
+                value={journalForm.debitAccountId}
+                onChange={(event) => setJournalForm({ ...journalForm, debitAccountId: event.target.value })}
+              >
+                <option value="">Select</option>
+                {activeAccounts.map((account) => (
+                  <option key={account.id} value={account.id}>
+                    {account.code} - {account.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Credit A/C
+              <select
+                value={journalForm.creditAccountId}
+                onChange={(event) => setJournalForm({ ...journalForm, creditAccountId: event.target.value })}
+              >
+                <option value="">Select</option>
+                {activeAccounts.map((account) => (
+                  <option key={account.id} value={account.id}>
+                    {account.code} - {account.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Amount
+              <input
+                min="0.01"
+                step="0.01"
+                type="number"
+                value={journalForm.amount}
+                onChange={(event) => setJournalForm({ ...journalForm, amount: event.target.value })}
+              />
+            </label>
+            <label>
+              Narration
+              <input
+                value={journalForm.narration}
+                onChange={(event) => setJournalForm({ ...journalForm, narration: event.target.value })}
+              />
+            </label>
+            <label>
+              Memo
+              <input value={journalForm.memo} onChange={(event) => setJournalForm({ ...journalForm, memo: event.target.value })} />
+            </label>
+            <div className="form-actions">
+              <button
+                className="primary-button"
+                disabled={actionBusy === 'journal-create'}
+                title={journalMissingReason || 'Post journal voucher'}
+                type="submit"
+              >
+                {actionBusy === 'journal-create' ? 'Posting...' : 'Post Journal'}
+              </button>
+            </div>
+          </form>
+          {journalMissingReason ? <p className="muted form-help">{journalMissingReason}</p> : null}
+        </section>
+
+        <section className="section-block">
+          <div className="section-heading">
+            <div>
               <h2>Accounting Reports</h2>
               <p className="muted">Review posted invoices and current trial balance for the selected fiscal year.</p>
             </div>
@@ -2350,6 +2592,12 @@ export default function Home() {
                 setActionBusy('reports-refresh');
                 try {
                   await loadReports(session.token, selectedTenant.id, selectedTenant.defaultFiscalYearId);
+                  await loadGeneralLedger(
+                    session.token,
+                    selectedTenant.id,
+                    selectedTenant.defaultFiscalYearId,
+                    ledgerAccountId,
+                  );
                 } finally {
                   setActionBusy('');
                 }
@@ -2359,6 +2607,35 @@ export default function Home() {
               <RefreshCw size={16} />
             </button>
           </div>
+
+          <table className="table subtable">
+            <thead>
+              <tr>
+                <th>Journal Voucher</th>
+                <th>Date</th>
+                <th>Source</th>
+                <th>Narration</th>
+                <th>Debit</th>
+                <th>Credit</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {journalRegister.slice(0, 12).map((entry) => (
+                <tr key={entry.id}>
+                  <td>{entry.voucherNo}</td>
+                  <td>{entry.dateAd.slice(0, 10)}</td>
+                  <td>{entry.source}</td>
+                  <td>{entry.narration ?? '-'}</td>
+                  <td>{formatAmount(entry.debit)}</td>
+                  <td>{formatAmount(entry.credit)}</td>
+                  <td>
+                    <span className={entry.posted ? 'badge badge-ok' : 'badge'}>{entry.posted ? 'POSTED' : 'DRAFT'}</span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
 
           <table className="table subtable">
             <thead>
@@ -2570,6 +2847,138 @@ export default function Home() {
                 <td>{formatAmount(trialDebitTotal)}</td>
                 <td>{formatAmount(trialCreditTotal)}</td>
                 <td>{formatAmount(trialDebitTotal - trialCreditTotal)}</td>
+              </tr>
+            </tbody>
+          </table>
+
+          <table className="table subtable">
+            <thead>
+              <tr>
+                <th>Profit & Loss</th>
+                <th>Type</th>
+                <th>Amount</th>
+              </tr>
+            </thead>
+            <tbody>
+              {statementTotals.profitAndLoss.rows.map((row) => (
+                <tr key={row.accountId}>
+                  <td>
+                    {row.code} - {row.name}
+                  </td>
+                  <td>{row.type}</td>
+                  <td>{formatAmount(row.amount)}</td>
+                </tr>
+              ))}
+              <tr>
+                <td>Income</td>
+                <td>Total</td>
+                <td>{formatAmount(statementTotals.profitAndLoss.totals.income)}</td>
+              </tr>
+              <tr>
+                <td>Expense</td>
+                <td>Total</td>
+                <td>{formatAmount(statementTotals.profitAndLoss.totals.expense)}</td>
+              </tr>
+              <tr>
+                <td>Net Profit</td>
+                <td>Result</td>
+                <td>{formatAmount(statementTotals.profitAndLoss.totals.netProfit)}</td>
+              </tr>
+            </tbody>
+          </table>
+
+          <table className="table subtable">
+            <thead>
+              <tr>
+                <th>Balance Sheet</th>
+                <th>Type</th>
+                <th>Amount</th>
+              </tr>
+            </thead>
+            <tbody>
+              {statementTotals.balanceSheet.rows.map((row) => (
+                <tr key={row.accountId}>
+                  <td>
+                    {row.code} - {row.name}
+                  </td>
+                  <td>{row.type}</td>
+                  <td>{formatAmount(row.amount)}</td>
+                </tr>
+              ))}
+              <tr>
+                <td>Assets</td>
+                <td>Total</td>
+                <td>{formatAmount(statementTotals.balanceSheet.totals.assets)}</td>
+              </tr>
+              <tr>
+                <td>Liabilities</td>
+                <td>Total</td>
+                <td>{formatAmount(statementTotals.balanceSheet.totals.liabilities)}</td>
+              </tr>
+              <tr>
+                <td>Equity</td>
+                <td>Total</td>
+                <td>{formatAmount(statementTotals.balanceSheet.totals.equity)}</td>
+              </tr>
+              <tr>
+                <td>Retained Earnings</td>
+                <td>Current FY</td>
+                <td>{formatAmount(statementTotals.balanceSheet.totals.retainedEarnings)}</td>
+              </tr>
+              <tr>
+                <td>Liabilities + Equity</td>
+                <td>Total</td>
+                <td>{formatAmount(statementTotals.balanceSheet.totals.liabilitiesAndEquity)}</td>
+              </tr>
+            </tbody>
+          </table>
+
+          <div className="report-toolbar">
+            <label>
+              General Ledger
+              <select value={ledgerAccountId} onChange={(event) => setLedgerAccountId(event.target.value)}>
+                <option value="">Select account</option>
+                {accounts.map((account) => (
+                  <option key={account.id} value={account.id}>
+                    {account.code} - {account.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          <table className="table subtable">
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Voucher</th>
+                <th>Source</th>
+                <th>Opposite A/C</th>
+                <th>Debit</th>
+                <th>Credit</th>
+                <th>Balance</th>
+              </tr>
+            </thead>
+            <tbody>
+              {generalLedger.slice(0, 20).map((line) => (
+                <tr key={line.id}>
+                  <td>{line.dateAd.slice(0, 10)}</td>
+                  <td>{line.voucherNo}</td>
+                  <td>{line.source}</td>
+                  <td>{line.oppositeAccount ? `${line.oppositeAccount.code} - ${line.oppositeAccount.name}` : '-'}</td>
+                  <td>{formatAmount(line.debit)}</td>
+                  <td>{formatAmount(line.credit)}</td>
+                  <td>{formatAmount(line.balance)}</td>
+                </tr>
+              ))}
+              <tr>
+                <td>Total</td>
+                <td>-</td>
+                <td>-</td>
+                <td>-</td>
+                <td>{formatAmount(ledgerDebitTotal)}</td>
+                <td>{formatAmount(ledgerCreditTotal)}</td>
+                <td>{formatAmount(ledgerDebitTotal - ledgerCreditTotal)}</td>
               </tr>
             </tbody>
           </table>

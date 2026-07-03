@@ -346,6 +346,10 @@ button:disabled {
   grid-template-columns: repeat(4, minmax(150px, 1fr));
 }
 
+.form-grid-journal {
+  grid-template-columns: repeat(4, minmax(150px, 1fr));
+}
+
 .form-grid-item {
   grid-template-columns:
     minmax(120px, 1fr)
@@ -398,6 +402,29 @@ button:disabled {
 
 .subtable {
   margin-top: 12px;
+}
+
+.report-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 12px;
+}
+
+.report-toolbar label {
+  display: grid;
+  gap: 6px;
+  min-width: min(360px, 100%);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.report-toolbar select {
+  min-height: 38px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  padding: 0 10px;
 }
 
 .badge {
