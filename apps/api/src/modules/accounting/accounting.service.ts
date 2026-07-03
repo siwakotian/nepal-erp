@@ -24,6 +24,20 @@ export class AccountingService {
   }
 
   async createAccount(dto: CreateAccountDto, actorId?: string) {
+    const existingAccount = await this.prisma.chartOfAccount.findFirst({
+      where: { tenantId: dto.tenantId, code: { equals: dto.code, mode: 'insensitive' } },
+      select: { id: true },
+    });
+    if (existingAccount) throw new BadRequestException(`Account code ${dto.code} already exists`);
+
+    if (dto.parentId) {
+      const parent = await this.prisma.chartOfAccount.findFirst({
+        where: { id: dto.parentId, tenantId: dto.tenantId },
+        select: { id: true },
+      });
+      if (!parent) throw new BadRequestException('Parent account does not belong to this tenant');
+    }
+
     const account = await this.prisma.chartOfAccount.create({
       data: {
         tenantId: dto.tenantId,
@@ -96,6 +110,20 @@ export class AccountingService {
     }
   }
 
+  private async ensureAccountsBelongToTenant(tenantId: string, accountIds: Array<string | undefined>) {
+    const ids = Array.from(new Set(accountIds.filter((id): id is string => Boolean(id))));
+    if (ids.length === 0) return;
+
+    const accounts = await this.prisma.chartOfAccount.findMany({
+      where: { tenantId, id: { in: ids } },
+      select: { id: true },
+    });
+    const accountIdsForTenant = new Set(accounts.map((account) => account.id));
+    for (const id of ids) {
+      if (!accountIdsForTenant.has(id)) throw new BadRequestException(`Account ${id} does not belong to this tenant`);
+    }
+  }
+
   private async ensureJournalVoucherAvailable(tenantId: string, voucherNo: string) {
     const existing = await this.prisma.journalEntry.findUnique({
       where: { tenantId_voucherNo: { tenantId, voucherNo } },
@@ -126,6 +154,14 @@ export class AccountingService {
         ? await this.prisma.receipt.findFirst({ where: { tenantId, voucherNo }, select: { id: true } })
         : await this.prisma.payment.findFirst({ where: { tenantId, voucherNo }, select: { id: true } });
     if (existing) throw new BadRequestException(`${kind === 'receipt' ? 'Receipt' : 'Payment'} voucher ${voucherNo} already exists`);
+  }
+
+  private async ensureFiscalYearBelongsToTenant(tenantId: string, fiscalYearId: string) {
+    const fiscalYear = await this.prisma.fiscalYear.findFirst({
+      where: { id: fiscalYearId, tenantId },
+      select: { id: true },
+    });
+    if (!fiscalYear) throw new BadRequestException('Fiscal year does not belong to this tenant');
   }
 
   private async ensureFiscalYearPostingAllowed(tenantId: string, fiscalYearId: string, dateAd: string | Date) {
@@ -164,6 +200,14 @@ export class AccountingService {
       if (!item) throw new BadRequestException(`Item ${itemId} does not belong to this tenant`);
       if (!item.active) throw new BadRequestException(`Item ${item.sku} - ${item.name} is inactive`);
     }
+  }
+
+  private async ensurePartyBelongsToTenant(tenantId: string, partyId: string, kind: 'customer' | 'vendor') {
+    const party =
+      kind === 'customer'
+        ? await this.prisma.customer.findFirst({ where: { id: partyId, tenantId }, select: { id: true } })
+        : await this.prisma.vendor.findFirst({ where: { id: partyId, tenantId }, select: { id: true } });
+    if (!party) throw new BadRequestException(`${kind === 'customer' ? 'Customer' : 'Vendor'} does not belong to this tenant`);
   }
 
   customers(tenantId: string) {
@@ -267,6 +311,7 @@ export class AccountingService {
     const total = subtotal + vatAmount;
     await this.ensureActiveAccounts(dto.tenantId, [dto.receivableAccountId, dto.salesAccountId, dto.vatPayableAccountId]);
     await this.ensureActiveInventoryForInvoice(dto.tenantId, dto.items.map((item) => item.itemId), dto.warehouseId);
+    await this.ensurePartyBelongsToTenant(dto.tenantId, dto.customerId, 'customer');
 
     const invoice = await this.prisma.$transaction(async (tx) => {
       const requestedByItem = new Map<string, number>();
@@ -393,6 +438,7 @@ export class AccountingService {
     const total = subtotal + vatAmount;
     await this.ensureActiveAccounts(dto.tenantId, [dto.payableAccountId, dto.purchaseAccountId, dto.vatReceivableAccountId]);
     await this.ensureActiveInventoryForInvoice(dto.tenantId, dto.items.map((item) => item.itemId), dto.warehouseId);
+    await this.ensurePartyBelongsToTenant(dto.tenantId, dto.vendorId, 'vendor');
 
     const invoice = await this.prisma.$transaction(async (tx) => {
       const created = await tx.purchaseInvoice.create({
@@ -953,10 +999,12 @@ export class AccountingService {
   }
 
   async trialBalance(tenantId: string, fiscalYearId: string) {
+    await this.ensureFiscalYearBelongsToTenant(tenantId, fiscalYearId);
     return this.accountBalances(tenantId, fiscalYearId);
   }
 
   async financialStatements(tenantId: string, fiscalYearId: string) {
+    await this.ensureFiscalYearBelongsToTenant(tenantId, fiscalYearId);
     const balances = await this.accountBalances(tenantId, fiscalYearId);
     const profitAndLossRows = balances
       .filter((row) => row.type === 'INCOME' || row.type === 'EXPENSE')
@@ -1010,6 +1058,11 @@ export class AccountingService {
   }
 
   async generalLedger(tenantId: string, fiscalYearId: string, accountId: string) {
+    await Promise.all([
+      this.ensureFiscalYearBelongsToTenant(tenantId, fiscalYearId),
+      this.ensureAccountsBelongToTenant(tenantId, [accountId]),
+    ]);
+
     const lines = await this.prisma.journalEntryLine.findMany({
       where: {
         tenantId,

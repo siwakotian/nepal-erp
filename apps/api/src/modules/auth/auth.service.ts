@@ -16,6 +16,7 @@ export class AuthService {
     const user = await this.prisma.user.findUnique({
       where: { email },
       include: {
+        tenant: { select: { status: true } },
         userRoles: {
           include: {
             role: {
@@ -30,6 +31,9 @@ export class AuthService {
 
     if (!user?.active || !(await bcrypt.compare(password, user.passwordHash))) {
       throw new UnauthorizedException('Invalid credentials');
+    }
+    if (!user.isSuperadmin && user.tenantId && user.tenant?.status !== 'ACTIVE') {
+      throw new UnauthorizedException('Company is inactive');
     }
 
     const permissions = user.userRoles.flatMap((userRole) =>

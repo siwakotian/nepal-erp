@@ -23,9 +23,17 @@ export class RolesService {
   }
 
   async create(dto: CreateRoleDto, actorId?: string) {
-    const permissions = await this.prisma.permission.findMany({
-      where: { key: { in: dto.permissionKeys } },
-    });
+    const [permissions, existingRole] = await Promise.all([
+      this.prisma.permission.findMany({
+        where: { key: { in: dto.permissionKeys } },
+      }),
+      this.prisma.role.findFirst({
+        where: { tenantId: dto.tenantId, name: { equals: dto.name, mode: 'insensitive' } },
+        select: { id: true },
+      }),
+    ]);
+    if (existingRole) throw new BadRequestException(`Role ${dto.name} already exists`);
+
     const foundKeys = new Set(permissions.map((permission) => permission.key));
     const missingKeys = dto.permissionKeys.filter((key) => !foundKeys.has(key));
     if (missingKeys.length > 0) {

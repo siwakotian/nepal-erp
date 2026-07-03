@@ -29,6 +29,12 @@ export class InventoryService {
   }
 
   async createItem(dto: CreateItemDto, actorId?: string) {
+    const existingItem = await this.prisma.item.findFirst({
+      where: { tenantId: dto.tenantId, sku: { equals: dto.sku, mode: 'insensitive' } },
+      select: { id: true },
+    });
+    if (existingItem) throw new BadRequestException(`Item SKU ${dto.sku} already exists`);
+
     const item = await this.prisma.item.create({
       data: { ...dto, vatRate: dto.vatRate ?? 13 },
     });
@@ -43,6 +49,12 @@ export class InventoryService {
   }
 
   async createWarehouse(dto: CreateWarehouseDto, actorId?: string) {
+    const existingWarehouse = await this.prisma.warehouse.findFirst({
+      where: { tenantId: dto.tenantId, code: { equals: dto.code, mode: 'insensitive' } },
+      select: { id: true },
+    });
+    if (existingWarehouse) throw new BadRequestException(`Warehouse code ${dto.code} already exists`);
+
     const warehouse = await this.prisma.warehouse.create({ data: dto });
     await this.audit.record({
       tenantId: dto.tenantId,

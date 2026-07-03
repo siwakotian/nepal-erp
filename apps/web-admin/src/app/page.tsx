@@ -222,6 +222,7 @@ export default function Home() {
   }, []);
 
   const selectedTenant = data.tenants.find((tenant) => tenant.id === selectedTenantId) ?? data.tenants[0];
+  const canManageCompanies = Boolean(session?.isSuperadmin);
   const defaultFiscalYear = fiscalYears.find((year) => year.id === selectedTenant?.defaultFiscalYearId);
   const activeLicense = selectedTenant?.licenses?.[0];
   const selectedLicensePlan = data.plans.find((plan) => plan.id === licenseForm.planId);
@@ -295,6 +296,14 @@ export default function Home() {
   const roleDescription = roleForm.description.trim();
   const userEmail = userForm.email.trim();
   const userFullName = userForm.fullName.trim();
+  const normalizeKey = (value: string) => value.trim().toLowerCase();
+  const branchCodeExists = Boolean(selectedTenant?.branches?.some((branch) => normalizeKey(branch.code) === normalizeKey(branchCode)));
+  const accountCodeExists = accounts.some((account) => normalizeKey(account.code) === normalizeKey(accountCode));
+  const itemSkuExists = items.some((item) => normalizeKey(item.sku) === normalizeKey(itemSku));
+  const warehouseCodeExists = warehouses.some((warehouse) => normalizeKey(warehouse.code) === normalizeKey(warehouseCode));
+  const roleNameExists = roles.some((role) => normalizeKey(role.name) === normalizeKey(roleName));
+  const userEmailExists = tenantUsers.some((user) => normalizeKey(user.email) === normalizeKey(userEmail));
+  const tenantAdminEmailExistsInLoadedTenant = tenantUsers.some((user) => normalizeKey(user.email) === normalizeKey(tenantAdminEmail));
   const journalVoucherExists = (voucherNo: string) => journalRegister.some((entry) => entry.voucherNo === voucherNo);
   const invoiceNumberReason =
     invoiceForm.kind === 'sales'
@@ -337,6 +346,8 @@ export default function Home() {
       ? `Branch limit reached. Active ${activeBranchCount} of ${branchLimit}`
       : !branchCode
         ? 'Enter branch code'
+        : branchCodeExists
+          ? `Branch code ${branchCode} already exists`
         : !branchName
           ? 'Enter branch name'
           : '';
@@ -348,52 +359,72 @@ export default function Home() {
         ? 'Enter full name'
         : !userEmail
           ? 'Enter email'
-          : !userForm.password
-            ? 'Enter password'
-            : userForm.password.length < 8
-              ? 'Password must be at least 8 characters'
-              : '';
-  const tenantMissingReason = !tenantName
-    ? 'Enter company name'
-    : !tenantAdminEmail
-      ? 'Enter admin email'
-      : !tenantAdminName
-        ? 'Enter admin name'
-        : !tenantForm.adminPassword
-          ? 'Enter admin password'
-          : tenantForm.adminPassword.length < 8
-            ? 'Admin password must be at least 8 characters'
-            : '';
+          : userEmailExists
+            ? `User email ${userEmail} already exists`
+            : !userForm.password
+              ? 'Enter password'
+              : userForm.password.length < 8
+                ? 'Password must be at least 8 characters'
+                : '';
+  const tenantMissingReason = !canManageCompanies
+    ? 'Superadmin access is required'
+    : !tenantName
+      ? 'Enter company name'
+      : !tenantAdminEmail
+        ? 'Enter admin email'
+        : tenantAdminEmailExistsInLoadedTenant
+          ? `Admin email ${tenantAdminEmail} already exists`
+          : !tenantAdminName
+            ? 'Enter admin name'
+            : !tenantForm.adminPassword
+              ? 'Enter admin password'
+              : tenantForm.adminPassword.length < 8
+                ? 'Admin password must be at least 8 characters'
+                : '';
   const roleMissingReason = !selectedTenant
     ? 'Select a company'
     : !roleName
       ? 'Enter role name'
-      : !roleForm.permissionKeys.length
-        ? 'Select at least one permission'
-        : '';
-  const accountMissingReason = !selectedTenant ? 'Select a company' : !accountCode ? 'Enter account code' : !accountName ? 'Enter account name' : '';
+      : roleNameExists
+        ? `Role ${roleName} already exists`
+        : !roleForm.permissionKeys.length
+          ? 'Select at least one permission'
+          : '';
+  const accountMissingReason = !selectedTenant
+    ? 'Select a company'
+    : !accountCode
+      ? 'Enter account code'
+      : accountCodeExists
+        ? `Account code ${accountCode} already exists`
+        : !accountName
+          ? 'Enter account name'
+          : '';
   const partyMissingReason = !selectedTenant ? 'Select a company' : !partyName ? 'Enter party name' : '';
   const itemMissingReason = !selectedTenant
     ? 'Select a company'
     : !itemSku
       ? 'Enter item SKU'
-      : !itemName
-        ? 'Enter item name'
-        : !itemUnit
-          ? 'Enter item unit'
-          : Number(itemForm.saleRate) < 0
-            ? 'Sale rate cannot be negative'
-            : Number(itemForm.purchaseRate) < 0
-              ? 'Purchase rate cannot be negative'
-              : Number(itemForm.vatRate) < 0
-                ? 'VAT rate cannot be negative'
-          : '';
+      : itemSkuExists
+        ? `Item SKU ${itemSku} already exists`
+        : !itemName
+          ? 'Enter item name'
+          : !itemUnit
+            ? 'Enter item unit'
+            : Number(itemForm.saleRate) < 0
+              ? 'Sale rate cannot be negative'
+              : Number(itemForm.purchaseRate) < 0
+                ? 'Purchase rate cannot be negative'
+                : Number(itemForm.vatRate) < 0
+                  ? 'VAT rate cannot be negative'
+                  : '';
   const warehouseMissingReason = !selectedTenant
     ? 'Select a company'
     : !warehouseCode
       ? 'Enter warehouse code'
-      : !warehouseName
-        ? 'Enter warehouse name'
+      : warehouseCodeExists
+        ? `Warehouse code ${warehouseCode} already exists`
+        : !warehouseName
+          ? 'Enter warehouse name'
         : '';
   const licenseMissingReason = !selectedTenant
     ? 'Select a company'
@@ -982,6 +1013,10 @@ export default function Home() {
 
   async function changeTenantStatus(tenantId: string, active: boolean) {
     if (!session) return;
+    if (!canManageCompanies) {
+      setError('Superadmin access is required');
+      return;
+    }
     setActionBusy(`tenant-${tenantId}`);
     setError('');
     setNotice('');
@@ -1024,6 +1059,10 @@ export default function Home() {
   async function createTenant(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!session) return;
+    if (!canManageCompanies) {
+      setError('Superadmin access is required');
+      return;
+    }
     if (tenantMissingReason) {
       setError(tenantMissingReason);
       return;
@@ -1939,7 +1978,8 @@ export default function Home() {
                   <td>
                     <button
                       className="small-button"
-                      disabled={actionBusy === `tenant-${tenant.id}`}
+                      disabled={!canManageCompanies || actionBusy === `tenant-${tenant.id}`}
+                      title={canManageCompanies ? 'Update company status' : 'Superadmin access is required'}
                       onClick={() => changeTenantStatus(tenant.id, tenant.status !== 'ACTIVE')}
                     >
                       {tenant.status === 'ACTIVE' ? 'Deactivate' : 'Activate'}

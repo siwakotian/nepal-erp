@@ -44,6 +44,12 @@ export class TenantsService {
   }
 
   async create(dto: CreateTenantDto, actorId?: string) {
+    const existingAdmin = await this.prisma.user.findFirst({
+      where: { email: { equals: dto.adminEmail, mode: 'insensitive' } },
+      select: { id: true },
+    });
+    if (existingAdmin) throw new BadRequestException(`Admin email ${dto.adminEmail} already exists`);
+
     const passwordHash = await bcrypt.hash(dto.adminPassword, 10);
     const tenant = await this.prisma.$transaction(async (tx) => {
       const created = await tx.tenant.create({
@@ -181,14 +187,19 @@ export class TenantsService {
   }
 
   async createBranch(dto: CreateBranchDto, actorId?: string) {
-    const [currentBranches, activeLicense] = await Promise.all([
+    const [currentBranches, activeLicense, existingBranch] = await Promise.all([
       this.prisma.branch.count({ where: { tenantId: dto.tenantId, active: true } }),
       this.prisma.tenantLicense.findFirst({
         where: { tenantId: dto.tenantId, status: 'ACTIVE' },
         include: { plan: true },
         orderBy: { expiresAt: 'desc' },
       }),
+      this.prisma.branch.findFirst({
+        where: { tenantId: dto.tenantId, code: { equals: dto.code, mode: 'insensitive' } },
+        select: { id: true },
+      }),
     ]);
+    if (existingBranch) throw new BadRequestException(`Branch code ${dto.code} already exists`);
     if (activeLicense && currentBranches >= activeLicense.plan.branchLimit) {
       throw new BadRequestException(`Branch limit reached for ${activeLicense.plan.name}`);
     }

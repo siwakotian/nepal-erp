@@ -45,6 +45,12 @@ export class UsersService {
 
   async create(dto: CreateUserDto, actorId?: string) {
     await this.ensureUserLimit(dto.tenantId);
+    const existingUser = await this.prisma.user.findFirst({
+      where: { email: { equals: dto.email, mode: 'insensitive' } },
+      select: { id: true },
+    });
+    if (existingUser) throw new BadRequestException(`User email ${dto.email} already exists`);
+
     const passwordHash = await bcrypt.hash(dto.password, 10);
     let roleId = dto.roleId;
     if (roleId) {
