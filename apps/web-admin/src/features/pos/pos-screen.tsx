@@ -7,7 +7,7 @@ import type { ColDef, ICellRendererParams } from 'ag-grid-community';
 import { useEffect, useMemo, useState } from 'react';
 import { useHotkeys } from 'react-hotkeys-hook';
 import { AgGridTable } from '../../components/tables/ag-grid-table';
-import { ChartAccount, InventoryItem, PosTerminal, SalesInvoice } from '../../lib/api';
+import { ChartAccount, InventoryItem, PosTerminal, SalesInvoice, WarehouseStockRow } from '../../lib/api';
 import { ApiError, erpFetch } from '../../services/api-client';
 import { useErpStore } from '../../stores/use-erp-store';
 import { useAccountingDashboard } from '../accounting/use-accounting-dashboard';
@@ -113,6 +113,22 @@ const posBillColumns: ColDef<SalesInvoice>[] = [
   { field: 'status', headerName: 'Status' },
 ];
 
+const warehouseStockColumns: ColDef<WarehouseStockRow>[] = [
+  { field: 'sku', headerName: 'SKU', minWidth: 120 },
+  { field: 'itemName', headerName: 'Item', minWidth: 220 },
+  { field: 'unit', headerName: 'Unit', maxWidth: 110 },
+  { field: 'quantity', headerName: 'Available', type: 'numericColumn', valueFormatter: ({ value }) => money(value ?? 0) },
+  {
+    headerName: 'Status',
+    valueGetter: ({ data }) => {
+      const quantityValue = Number(data?.quantity ?? 0);
+      if (quantityValue <= 0) return 'Out';
+      if (quantityValue <= 5) return 'Low';
+      return 'Ready';
+    },
+  },
+];
+
 export function PosScreen() {
   const tenantId = useErpStore((state) => state.company.tenantId);
   const fiscalYearId = useErpStore((state) => state.company.fiscalYearId);
@@ -188,6 +204,14 @@ export function PosScreen() {
   const todayReceiptTotal = todayPosReceipts.reduce((sum, receipt) => sum + Number(receipt.amount), 0);
   const todayCreditTotal = Math.max(todaySalesTotal - todayReceiptTotal, 0);
   const selectedPosBill = todayPosInvoices.find((invoice) => invoice.id === selectedPosBillId);
+  const selectedWarehouseStock = useMemo(
+    () =>
+      (inventory?.warehouseStock.filter((row) => row.warehouseId === selectedWarehouseId) ?? []).sort(
+        (first, second) => first.sku.localeCompare(second.sku),
+      ),
+    [inventory?.warehouseStock, selectedWarehouseId],
+  );
+  const lowStockCount = selectedWarehouseStock.filter((row) => row.quantity <= 5).length;
   const activeTerminals = terminals?.filter((terminal) => terminal.active).length ?? 0;
   const availableStockByItem = useMemo(() => {
     const balances = new Map<string, number>();
@@ -847,6 +871,26 @@ export function PosScreen() {
               columns={posBillColumns}
               height={260}
               exportFileName={`pos-bills-${currentDateAd}.csv`}
+            />
+          </Card>
+          <Card withBorder radius="md" mt="md">
+            <Group justify="space-between" mb="md">
+              <div>
+                <Title order={3}>Available Stock</Title>
+                <Text size="sm" c="dimmed">{selectedWarehouseName}</Text>
+              </div>
+              <Group gap="xs">
+                <Badge color={lowStockCount > 0 ? 'yellow' : 'teal'} variant="light">
+                  {lowStockCount} Low
+                </Badge>
+                <Badge variant="light">{selectedWarehouseStock.length} Items</Badge>
+              </Group>
+            </Group>
+            <AgGridTable
+              rows={selectedWarehouseStock}
+              columns={warehouseStockColumns}
+              height={300}
+              exportFileName={`pos-stock-${selectedWarehouseName.replace(/\s+/g, '-').toLowerCase()}-${currentDateAd}.csv`}
             />
           </Card>
         </Grid.Col>
