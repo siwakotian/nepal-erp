@@ -45,6 +45,30 @@ const invoiceSchema = z.object({
 
 type InvoiceFormValue = z.infer<typeof invoiceSchema>;
 
+const settlementSchema = z.object({
+  kind: z.enum(['receipt', 'payment']),
+  voucherNo: z.string().min(1, 'Voucher number is required'),
+  dateAd: z.string().min(1),
+  cashAccount: z.string().min(1, 'Cash or bank account is required'),
+  partyAccount: z.string().min(1, 'Party account is required'),
+  amount: z.coerce.number().positive(),
+  narration: z.string().optional(),
+});
+
+type SettlementFormValue = z.infer<typeof settlementSchema>;
+
+const journalSchema = z.object({
+  voucherNo: z.string().min(1, 'Voucher number is required'),
+  dateAd: z.string().min(1),
+  debitAccount: z.string().min(1, 'Debit account is required'),
+  creditAccount: z.string().min(1, 'Credit account is required'),
+  amount: z.coerce.number().positive(),
+  narration: z.string().optional(),
+  memo: z.string().optional(),
+});
+
+type JournalFormValue = z.infer<typeof journalSchema>;
+
 const money = (value: string | number) =>
   Number(value).toLocaleString('en-NP', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -137,12 +161,88 @@ function InvoiceFields() {
   );
 }
 
+function SettlementFields() {
+  const { register, setValue, watch } = useFormContext<SettlementFormValue>();
+  const calendarMode = useErpStore((state) => state.company.calendarMode);
+  const activeWorkflow = useErpStore((state) => state.ui.activeWorkflow);
+  const dateAd = watch('dateAd');
+  const kind = activeWorkflow === 'payment' ? 'payment' : 'receipt';
+
+  return (
+    <Grid>
+      <Grid.Col span={{ base: 12, sm: 3 }}>
+        <Select
+          label="Voucher type"
+          data={[
+            { value: 'receipt', label: 'Receipt' },
+            { value: 'payment', label: 'Payment' },
+          ]}
+          value={kind}
+          onChange={(value) => setValue('kind', (value as SettlementFormValue['kind']) ?? 'receipt')}
+        />
+      </Grid.Col>
+      <Grid.Col span={{ base: 12, sm: 3 }}>
+        <TextInput label="Voucher no." {...register('voucherNo')} />
+      </Grid.Col>
+      <Grid.Col span={{ base: 12, sm: 6 }}>
+        <BsAdDatePicker label="Voucher date" value={dateAd} bsValue="2083-04-01" mode={calendarMode} onChange={(next) => setValue('dateAd', next)} />
+      </Grid.Col>
+      <Grid.Col span={{ base: 12, sm: 3 }}>
+        <TextInput label="Cash / bank A/C" {...register('cashAccount')} />
+      </Grid.Col>
+      <Grid.Col span={{ base: 12, sm: 3 }}>
+        <TextInput label={kind === 'payment' ? 'Payable A/C' : 'Receivable A/C'} {...register('partyAccount')} />
+      </Grid.Col>
+      <Grid.Col span={{ base: 12, sm: 2 }}>
+        <NumberInput label="Amount" min={0.01} onChange={(value) => setValue('amount', Number(value) || 0)} />
+      </Grid.Col>
+      <Grid.Col span={{ base: 12, sm: 4 }}>
+        <TextInput label="Narration" {...register('narration')} />
+      </Grid.Col>
+    </Grid>
+  );
+}
+
+function JournalFields() {
+  const { register, setValue, watch } = useFormContext<JournalFormValue>();
+  const calendarMode = useErpStore((state) => state.company.calendarMode);
+  const dateAd = watch('dateAd');
+
+  return (
+    <Grid>
+      <Grid.Col span={{ base: 12, sm: 3 }}>
+        <TextInput label="Voucher no." {...register('voucherNo')} />
+      </Grid.Col>
+      <Grid.Col span={{ base: 12, sm: 6 }}>
+        <BsAdDatePicker label="Journal date" value={dateAd} bsValue="2083-04-01" mode={calendarMode} onChange={(next) => setValue('dateAd', next)} />
+      </Grid.Col>
+      <Grid.Col span={{ base: 12, sm: 3 }}>
+        <NumberInput label="Amount" min={0.01} onChange={(value) => setValue('amount', Number(value) || 0)} />
+      </Grid.Col>
+      <Grid.Col span={{ base: 12, sm: 3 }}>
+        <TextInput label="Debit A/C" {...register('debitAccount')} />
+      </Grid.Col>
+      <Grid.Col span={{ base: 12, sm: 3 }}>
+        <TextInput label="Credit A/C" {...register('creditAccount')} />
+      </Grid.Col>
+      <Grid.Col span={{ base: 12, sm: 3 }}>
+        <TextInput label="Narration" {...register('narration')} />
+      </Grid.Col>
+      <Grid.Col span={{ base: 12, sm: 3 }}>
+        <TextInput label="Memo" {...register('memo')} />
+      </Grid.Col>
+    </Grid>
+  );
+}
+
 export function AccountingDashboard() {
   const tenantId = useErpStore((state) => state.company.tenantId);
   const fiscalYearId = useErpStore((state) => state.company.fiscalYearId);
   const activeWorkflow = useErpStore((state) => state.ui.activeWorkflow);
   const { data, error, isLoading, refetch } = useAccountingDashboard(tenantId, fiscalYearId);
   const onSubmit: SubmitHandler<InvoiceFormValue> = () => undefined;
+  const onSettlementSubmit: SubmitHandler<SettlementFormValue> = () => undefined;
+  const onJournalSubmit: SubmitHandler<JournalFormValue> = () => undefined;
 
   const salesTotal = data?.salesInvoices.reduce((sum, invoice) => sum + Number(invoice.total), 0) ?? 0;
   const purchaseTotal = data?.purchaseInvoices.reduce((sum, invoice) => sum + Number(invoice.total), 0) ?? 0;
@@ -204,6 +304,45 @@ export function AccountingDashboard() {
           onSubmit={onSubmit}
         >
           <InvoiceFields />
+        </FormShell>
+      </div>
+
+      <div id="settlement-workflow">
+        <FormShell
+          key={activeWorkflow === 'payment' ? 'payment-voucher' : 'receipt-voucher'}
+          schema={settlementSchema}
+          defaultValues={{
+            kind: activeWorkflow === 'payment' ? 'payment' : 'receipt',
+            voucherNo: '',
+            dateAd: '2026-07-17',
+            cashAccount: '',
+            partyAccount: '',
+            amount: 0,
+            narration: '',
+          }}
+          submitLabel={activeWorkflow === 'payment' ? 'Post Payment Voucher' : 'Post Receipt'}
+          onSubmit={onSettlementSubmit}
+        >
+          <SettlementFields />
+        </FormShell>
+      </div>
+
+      <div id="journal-workflow">
+        <FormShell
+          schema={journalSchema}
+          defaultValues={{
+            voucherNo: '',
+            dateAd: '2026-07-17',
+            debitAccount: '',
+            creditAccount: '',
+            amount: 0,
+            narration: '',
+            memo: '',
+          }}
+          submitLabel={activeWorkflow === 'contra' ? 'Post Contra Voucher' : 'Post Journal Voucher'}
+          onSubmit={onJournalSubmit}
+        >
+          <JournalFields />
         </FormShell>
       </div>
 
