@@ -33,3 +33,14 @@ export function useRegisterPosTerminal(tenantId: string) {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['pos-dashboard', tenantId] }),
   });
 }
+
+export function useSetPosTerminalStatus(tenantId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, active }: { id: string; active: boolean }) =>
+      erpFetch<PosTerminal>(`/api/pos/terminals/${encodeURIComponent(id)}/${active ? 'activate' : 'deactivate'}`, {
+        method: 'PATCH',
+      }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['pos-dashboard', tenantId] }),
+  });
+}

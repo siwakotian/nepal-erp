@@ -3,12 +3,13 @@
 import { Alert, Badge, Button, Card, Grid, Group, Loader, NumberInput, Select, SimpleGrid, Stack, Text, TextInput, Title } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import type { ColDef, ICellRendererParams } from 'ag-grid-community';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { AgGridTable } from '../../components/tables/ag-grid-table';
 import { InventoryItem, PosTerminal } from '../../lib/api';
+import { ApiError } from '../../services/api-client';
 import { useErpStore } from '../../stores/use-erp-store';
 import { useInventoryDashboard } from '../inventory/use-inventory-dashboard';
-import { usePosDashboard, useRegisterPosTerminal } from './use-pos-dashboard';
+import { usePosDashboard, useRegisterPosTerminal, useSetPosTerminalStatus } from './use-pos-dashboard';
 
 interface CartLine {
   itemId: string;
@@ -25,18 +26,18 @@ interface CartLine {
 const money = (value: string | number) =>
   Number(value).toLocaleString('en-NP', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-const terminalColumns: ColDef<PosTerminal>[] = [
-  { field: 'terminalId', headerName: 'Terminal ID', minWidth: 220 },
-  { field: 'active', headerName: 'Active' },
-  { field: 'lastSeenAt', headerName: 'Last Seen', valueFormatter: ({ value }) => String(value ?? '').slice(0, 19).replace('T', ' ') },
-  { field: 'updatedAt', headerName: 'Updated', valueFormatter: ({ value }) => String(value ?? '').slice(0, 19).replace('T', ' ') },
-];
-
 export function PosScreen() {
   const tenantId = useErpStore((state) => state.company.tenantId);
   const { data: terminals, error, isLoading, refetch } = usePosDashboard(tenantId);
   const { data: inventory, isLoading: inventoryLoading } = useInventoryDashboard(tenantId);
   const registerTerminal = useRegisterPosTerminal(tenantId);
+  const terminalStatusMutation = useSetPosTerminalStatus(tenantId);
+  const {
+    error: terminalStatusError,
+    isError: terminalStatusIsError,
+    isSuccess: terminalStatusIsSuccess,
+    reset: resetTerminalStatus,
+  } = terminalStatusMutation;
   const [terminalId, setTerminalId] = useState('WEB-POS-01');
   const [itemId, setItemId] = useState('');
   const [barcode, setBarcode] = useState('');
@@ -48,6 +49,29 @@ export function PosScreen() {
   const vatTotal = useMemo(() => cartRows.reduce((sum, row) => sum + row.vatAmount, 0), [cartRows]);
   const grandTotal = useMemo(() => cartRows.reduce((sum, row) => sum + row.total, 0), [cartRows]);
   const activeTerminals = terminals?.filter((terminal) => terminal.active).length ?? 0;
+  const terminalColumns: ColDef<PosTerminal>[] = [
+    { field: 'terminalId', headerName: 'Terminal ID', minWidth: 220 },
+    { field: 'active', headerName: 'Active' },
+    { field: 'lastSeenAt', headerName: 'Last Seen', valueFormatter: ({ value }) => String(value ?? '').slice(0, 19).replace('T', ' ') },
+    { field: 'updatedAt', headerName: 'Updated', valueFormatter: ({ value }) => String(value ?? '').slice(0, 19).replace('T', ' ') },
+    {
+      headerName: 'Action',
+      minWidth: 140,
+      suppressCsvExport: true,
+      cellRenderer: ({ data }: ICellRendererParams<PosTerminal>) =>
+        data ? (
+          <Button
+            size="xs"
+            variant="light"
+            color={data.active ? 'red' : 'teal'}
+            loading={terminalStatusMutation.isPending}
+            onClick={() => terminalStatusMutation.mutate({ id: data.id, active: !data.active })}
+          >
+            {data.active ? 'Deactivate' : 'Activate'}
+          </Button>
+        ) : null,
+    },
+  ];
   const cartColumns: ColDef<CartLine>[] = [
     { field: 'sku', headerName: 'SKU' },
     { field: 'name', headerName: 'Item', minWidth: 180 },
@@ -117,6 +141,22 @@ export function PosScreen() {
       });
     }
   };
+
+  useEffect(() => {
+    if (terminalStatusIsSuccess) {
+      notifications.show({ color: 'teal', title: 'POS terminal updated', message: 'Terminal status changed' });
+      resetTerminalStatus();
+      return;
+    }
+    if (!terminalStatusIsError) return;
+    const statusPrefix = terminalStatusError instanceof ApiError ? `HTTP ${terminalStatusError.status}: ` : '';
+    notifications.show({
+      color: 'red',
+      title: 'POS terminal update failed',
+      message: terminalStatusError instanceof Error ? `${statusPrefix}${terminalStatusError.message}` : 'Unable to update terminal',
+    });
+    resetTerminalStatus();
+  }, [resetTerminalStatus, terminalStatusError, terminalStatusIsError, terminalStatusIsSuccess]);
 
   return (
     <Stack id="pos" gap="md">
