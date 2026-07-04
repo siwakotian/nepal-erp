@@ -40,3 +40,18 @@ export function submitActiveWorkflow() {
 
   form.requestSubmit();
 }
+
+export function cancelActiveWorkflow() {
+  const workflow = useErpStore.getState().ui.activeWorkflow;
+  const form = document.querySelector<HTMLFormElement>(`form[data-erp-workflow-form="${workflow}"]`);
+
+  if (!form) {
+    openWorkflow('accounting');
+    return;
+  }
+
+  const resetButton = form.querySelector<HTMLButtonElement>('button[type="reset"]');
+  if (resetButton) resetButton.click();
+  else form.reset();
+  notifications.show({ title: 'Workflow', message: 'Draft cancelled' });
+}

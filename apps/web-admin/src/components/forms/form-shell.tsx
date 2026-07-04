@@ -43,7 +43,11 @@ export function FormShell<TSchema extends z.ZodTypeAny>({
   return (
     <FormProvider {...form}>
       <Paper withBorder radius="md" p="md">
-        <form data-erp-workflow-form={workflowId} onSubmit={form.handleSubmit(onSubmit)}>
+        <form
+          data-erp-workflow-form={workflowId}
+          onReset={() => form.reset(defaultValues as DefaultValues<z.infer<TSchema>>)}
+          onSubmit={form.handleSubmit(onSubmit)}
+        >
           <Stack gap="md">
             {errorMessages.length ? (
               <Alert color="red" title="Check required fields">
@@ -52,6 +56,9 @@ export function FormShell<TSchema extends z.ZodTypeAny>({
             ) : null}
             {children}
             <Group justify="flex-end">
+              <Button type="reset" variant="subtle" disabled={isSubmitting}>
+                Cancel
+              </Button>
               <Button type="submit" loading={isSubmitting} disabled={isSubmitting}>
                 {submitLabel}
               </Button>

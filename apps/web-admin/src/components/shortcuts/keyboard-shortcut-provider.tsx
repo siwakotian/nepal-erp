@@ -1,7 +1,7 @@
 'use client';
 
 import { useHotkeys } from 'react-hotkeys-hook';
-import { openWorkflow, submitActiveWorkflow } from '../../lib/workflow-navigation';
+import { cancelActiveWorkflow, openWorkflow, submitActiveWorkflow } from '../../lib/workflow-navigation';
 import { useErpStore } from '../../stores/use-erp-store';
 import { CommandPalette } from './command-palette';
 import { ShortcutHelpModal } from './shortcut-help-modal';
@@ -30,9 +30,12 @@ export function KeyboardShortcutProvider({ children }: { children: React.ReactNo
     setCommandPaletteOpen(true);
   });
   useHotkeys('shift+/', () => setShortcutHelpOpen(true));
-  useHotkeys('esc', () => {
+  useHotkeys('esc', (event) => {
+    event.preventDefault();
+    const { commandPaletteOpen, shortcutHelpOpen } = useErpStore.getState().ui;
     setCommandPaletteOpen(false);
     setShortcutHelpOpen(false);
+    if (!commandPaletteOpen && !shortcutHelpOpen) cancelActiveWorkflow();
   });
 
   return (
