@@ -10,4 +10,9 @@ export class AuthController {
   login(@Body() dto: LoginDto) {
     return this.auth.login(dto.email, dto.password);
   }
+
+  @Post('refresh')
+  refresh(@Body('refreshToken') refreshToken: string) {
+    return this.auth.refresh(refreshToken);
+  }
 }

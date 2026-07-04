@@ -8,11 +8,11 @@ import { LoginScreen } from '../features/auth/login-screen';
 import { DeveloperPanelDashboard } from '../features/developer-panel/developer-panel-dashboard';
 import { InventoryDashboard } from '../features/inventory/inventory-dashboard';
 import { PosScreen } from '../features/pos/pos-screen';
-import { isAuthExpired, useErpStore } from '../stores/use-erp-store';
+import { useErpStore } from '../stores/use-erp-store';
 
 export default function Home() {
   const auth = useErpStore((state) => state.auth);
-  if (!auth || isAuthExpired(auth)) return <LoginScreen />;
+  if (!auth) return <LoginScreen />;
 
   return (
     <ErpShell>

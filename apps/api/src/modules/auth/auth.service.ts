@@ -12,9 +12,9 @@ export class AuthService {
     private readonly config: ConfigService,
   ) {}
 
-  async login(email: string, password: string) {
+  private async sessionForUser(userId: string, refreshTokenToCompare?: string) {
     const user = await this.prisma.user.findUnique({
-      where: { email },
+      where: { id: userId },
       include: {
         tenant: { select: { status: true } },
         userRoles: {
@@ -29,11 +29,12 @@ export class AuthService {
       },
     });
 
-    if (!user?.active || !(await bcrypt.compare(password, user.passwordHash))) {
-      throw new UnauthorizedException('Invalid credentials');
-    }
+    if (!user?.active) throw new UnauthorizedException('Invalid session');
     if (!user.isSuperadmin && user.tenantId && user.tenant?.status !== 'ACTIVE') {
       throw new UnauthorizedException('Company is inactive');
+    }
+    if (refreshTokenToCompare && (!user.refreshHash || !(await bcrypt.compare(refreshTokenToCompare, user.refreshHash)))) {
+      throw new UnauthorizedException('Invalid refresh token');
     }
 
     const permissions = user.userRoles.flatMap((userRole) =>
@@ -61,5 +62,30 @@ export class AuthService {
     });
 
     return { accessToken, refreshToken, user: payload };
+  }
+
+  async login(email: string, password: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { email },
+    });
+
+    if (!user?.active || !(await bcrypt.compare(password, user.passwordHash))) {
+      throw new UnauthorizedException('Invalid credentials');
+    }
+
+    return this.sessionForUser(user.id);
+  }
+
+  async refresh(refreshToken: string) {
+    if (!refreshToken) throw new UnauthorizedException('Refresh token required');
+    const payload = await this.jwt
+      .verifyAsync<{ sub: string }>(refreshToken, {
+        secret: this.config.getOrThrow<string>('JWT_REFRESH_SECRET'),
+      })
+      .catch(() => {
+        throw new UnauthorizedException('Invalid refresh token');
+      });
+
+    return this.sessionForUser(payload.sub, refreshToken);
   }
 }
