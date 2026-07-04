@@ -54,7 +54,16 @@ interface HeldCart {
   heldAt: string;
 }
 
+interface PosPreferences {
+  terminalId?: string;
+  warehouseId?: string;
+  cashAccountId?: string;
+  showInStockOnly?: boolean;
+  showLowStockOnly?: boolean;
+}
+
 const HELD_CARTS_KEY = 'nepal-erp-pos-held-carts';
+const POS_PREFERENCES_KEY = 'nepal-erp-pos-preferences';
 
 const money = (value: string | number) =>
   Number(value).toLocaleString('en-NP', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -158,6 +167,7 @@ export function PosScreen() {
   const [selectedPosBillId, setSelectedPosBillId] = useState('');
   const [showInStockOnly, setShowInStockOnly] = useState(true);
   const [showLowStockOnly, setShowLowStockOnly] = useState(false);
+  const [preferencesLoaded, setPreferencesLoaded] = useState(false);
   const activeItems = useMemo(() => inventory?.items.filter((item) => item.active) ?? [], [inventory?.items]);
   const activeWarehouses = useMemo(() => inventory?.warehouses.filter((warehouse) => warehouse.active) ?? [], [inventory?.warehouses]);
   const customers = accounting?.customers ?? [];
@@ -770,6 +780,35 @@ export function PosScreen() {
   useEffect(() => {
     window.localStorage.setItem(HELD_CARTS_KEY, JSON.stringify(heldCarts));
   }, [heldCarts]);
+
+  useEffect(() => {
+    try {
+      const stored = window.localStorage.getItem(POS_PREFERENCES_KEY);
+      if (!stored) return;
+      const preferences = JSON.parse(stored) as PosPreferences;
+      if (preferences.terminalId) setTerminalId(preferences.terminalId);
+      if (preferences.warehouseId) setWarehouseId(preferences.warehouseId);
+      if (preferences.cashAccountId) setCashAccountId(preferences.cashAccountId);
+      if (typeof preferences.showInStockOnly === 'boolean') setShowInStockOnly(preferences.showInStockOnly);
+      if (typeof preferences.showLowStockOnly === 'boolean') setShowLowStockOnly(preferences.showLowStockOnly);
+    } catch {
+      window.localStorage.removeItem(POS_PREFERENCES_KEY);
+    } finally {
+      setPreferencesLoaded(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!preferencesLoaded) return;
+    const preferences: PosPreferences = {
+      terminalId,
+      warehouseId,
+      cashAccountId,
+      showInStockOnly,
+      showLowStockOnly,
+    };
+    window.localStorage.setItem(POS_PREFERENCES_KEY, JSON.stringify(preferences));
+  }, [cashAccountId, preferencesLoaded, showInStockOnly, showLowStockOnly, terminalId, warehouseId]);
 
   useEffect(() => {
     if (defaultCustomerId && !customerId) setCustomerId(defaultCustomerId);
