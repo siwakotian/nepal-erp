@@ -7,7 +7,7 @@ import type { ColDef, ICellRendererParams } from 'ag-grid-community';
 import { useEffect, useMemo, useState } from 'react';
 import { useHotkeys } from 'react-hotkeys-hook';
 import { AgGridTable } from '../../components/tables/ag-grid-table';
-import { ChartAccount, InventoryItem, PosTerminal } from '../../lib/api';
+import { ChartAccount, InventoryItem, PosTerminal, SalesInvoice } from '../../lib/api';
 import { ApiError, erpFetch } from '../../services/api-client';
 import { useErpStore } from '../../stores/use-erp-store';
 import { useAccountingDashboard } from '../accounting/use-accounting-dashboard';
@@ -102,6 +102,16 @@ const recalculateCartLine = (line: CartLine, quantity: number): CartLine => {
     total: taxable + vatAmount,
   };
 };
+
+const posBillColumns: ColDef<SalesInvoice>[] = [
+  { field: 'invoiceNo', headerName: 'Invoice', minWidth: 140 },
+  { headerName: 'Customer', minWidth: 180, valueGetter: ({ data }) => data?.customer?.name ?? '-' },
+  { field: 'dateAd', headerName: 'Date', valueFormatter: ({ value }) => String(value ?? '').slice(0, 10) },
+  { field: 'subtotal', headerName: 'Taxable', type: 'numericColumn', valueFormatter: ({ value }) => money(value ?? 0) },
+  { field: 'vatAmount', headerName: 'VAT', type: 'numericColumn', valueFormatter: ({ value }) => money(value ?? 0) },
+  { field: 'total', headerName: 'Total', type: 'numericColumn', valueFormatter: ({ value }) => money(value ?? 0) },
+  { field: 'status', headerName: 'Status' },
+];
 
 export function PosScreen() {
   const tenantId = useErpStore((state) => state.company.tenantId);
@@ -756,6 +766,21 @@ export function PosScreen() {
               </Alert>
             ) : null}
             <AgGridTable rows={cartRows} columns={cartColumns} height={320} />
+          </Card>
+          <Card withBorder radius="md" mt="md">
+            <Group justify="space-between" mb="md">
+              <div>
+                <Title order={3}>Today POS Bills</Title>
+                <Text size="sm" c="dimmed">Posted POS invoices for the active counter date.</Text>
+              </div>
+              <Badge variant="light">{todayPosInvoices.length}</Badge>
+            </Group>
+            <AgGridTable
+              rows={todayPosInvoices}
+              columns={posBillColumns}
+              height={260}
+              exportFileName={`pos-bills-${currentDateAd}.csv`}
+            />
           </Card>
         </Grid.Col>
         <Grid.Col span={{ base: 12, lg: 4 }}>
