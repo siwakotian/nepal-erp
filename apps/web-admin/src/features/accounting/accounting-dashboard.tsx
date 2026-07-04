@@ -18,6 +18,7 @@ import {
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import type { ColDef } from 'ag-grid-community';
+import { useEffect } from 'react';
 import { SubmitHandler, useFormContext } from 'react-hook-form';
 import { useMutation } from '@tanstack/react-query';
 import { z } from 'zod';
@@ -35,23 +36,44 @@ import { erpFetch } from '../../services/api-client';
 import { useErpStore } from '../../stores/use-erp-store';
 import { useAccountingDashboard } from './use-accounting-dashboard';
 
-const invoiceSchema = z.object({
-  invoiceNo: z.string().min(1, 'Invoice number is required'),
-  kind: z.enum(['sales', 'purchase']),
-  dateAd: z.string().min(1),
-  partyId: z.string().min(1),
-  itemId: z.string().min(1),
-  warehouseId: z.string().min(1),
-  receivableAccountId: z.string().optional(),
-  salesAccountId: z.string().optional(),
-  vatPayableAccountId: z.string().optional(),
-  payableAccountId: z.string().optional(),
-  purchaseAccountId: z.string().optional(),
-  vatReceivableAccountId: z.string().optional(),
-  quantity: z.coerce.number().positive(),
-  rate: z.coerce.number().nonnegative(),
-  vatRate: z.coerce.number().nonnegative(),
-});
+const invoiceSchema = z
+  .object({
+    invoiceNo: z.string().min(1, 'Invoice number is required'),
+    kind: z.enum(['sales', 'purchase']),
+    dateAd: z.string().min(1),
+    partyId: z.string().min(1, 'Customer or vendor is required'),
+    itemId: z.string().min(1, 'Item is required'),
+    warehouseId: z.string().min(1, 'Warehouse is required'),
+    receivableAccountId: z.string().optional(),
+    salesAccountId: z.string().optional(),
+    vatPayableAccountId: z.string().optional(),
+    payableAccountId: z.string().optional(),
+    purchaseAccountId: z.string().optional(),
+    vatReceivableAccountId: z.string().optional(),
+    quantity: z.coerce.number().positive(),
+    rate: z.coerce.number().nonnegative(),
+    vatRate: z.coerce.number().nonnegative(),
+  })
+  .superRefine((values, context) => {
+    const requiredFields =
+      values.kind === 'purchase'
+        ? ([
+            ['payableAccountId', 'Payable account is required'],
+            ['purchaseAccountId', 'Purchase account is required'],
+            ['vatReceivableAccountId', 'VAT receivable account is required'],
+          ] as const)
+        : ([
+            ['receivableAccountId', 'Receivable account is required'],
+            ['salesAccountId', 'Sales account is required'],
+            ['vatPayableAccountId', 'VAT payable account is required'],
+          ] as const);
+
+    requiredFields.forEach(([field, message]) => {
+      if (!values[field]) {
+        context.addIssue({ code: z.ZodIssueCode.custom, path: [field], message });
+      }
+    });
+  });
 
 type InvoiceFormValue = z.infer<typeof invoiceSchema>;
 
@@ -81,6 +103,23 @@ type JournalFormValue = z.infer<typeof journalSchema>;
 
 const money = (value: string | number) =>
   Number(value).toLocaleString('en-NP', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+const toOption = (item: { id: string; code?: string; sku?: string; name: string }) => ({
+  value: item.id,
+  label: `${item.code ?? item.sku ?? ''}${item.code || item.sku ? ' - ' : ''}${item.name}`,
+});
+
+const findAccountId = (
+  accounts: { id: string; name: string; code: string }[],
+  terms: string[],
+  fallbackIndex = 0,
+) =>
+  accounts.find((account) => {
+    const label = `${account.code} ${account.name}`.toLowerCase();
+    return terms.some((term) => label.includes(term));
+  })?.id ??
+  accounts[fallbackIndex]?.id ??
+  '';
 
 const salesColumns: ColDef<SalesInvoice>[] = [
   { field: 'invoiceNo', headerName: 'Invoice No.' },
@@ -146,6 +185,84 @@ function InvoiceFields() {
   const parties = kind === 'purchase' ? data?.vendors ?? [] : data?.customers ?? [];
   const activeItems = data?.items.filter((item) => item.active) ?? [];
   const activeWarehouses = data?.warehouses.filter((warehouse) => warehouse.active) ?? [];
+  const partyId = watch('partyId');
+  const itemId = watch('itemId');
+  const warehouseId = watch('warehouseId');
+  const receivableAccountId = watch('receivableAccountId');
+  const salesAccountId = watch('salesAccountId');
+  const vatPayableAccountId = watch('vatPayableAccountId');
+  const payableAccountId = watch('payableAccountId');
+  const purchaseAccountId = watch('purchaseAccountId');
+  const vatReceivableAccountId = watch('vatReceivableAccountId');
+  const quantity = watch('quantity');
+  const rate = watch('rate');
+  const vatRate = watch('vatRate');
+  const defaultPartyId = parties[0]?.id ?? '';
+  const defaultItemId = activeItems[0]?.id ?? '';
+  const defaultWarehouseId = activeWarehouses[0]?.id ?? '';
+  const defaultReceivableAccountId = findAccountId(assetAccounts, ['receivable', 'customer', 'debtor']);
+  const defaultSalesAccountId = findAccountId(incomeAccounts, ['sales', 'revenue']);
+  const defaultVatPayableAccountId = findAccountId(liabilityAccounts, ['vat', 'tax']);
+  const defaultPayableAccountId = findAccountId(liabilityAccounts, ['payable', 'vendor', 'creditor']);
+  const defaultPurchaseAccountId = findAccountId(expenseAccounts, ['purchase', 'cost']);
+  const defaultVatReceivableAccountId = findAccountId(assetAccounts, ['vat', 'tax'], 1);
+  const selectedItem = activeItems.find((item) => item.id === (itemId || defaultItemId));
+  const hasPartyId = parties.some((party) => party.id === partyId);
+  const hasItemId = activeItems.some((item) => item.id === itemId);
+  const hasWarehouseId = activeWarehouses.some((warehouse) => warehouse.id === warehouseId);
+  const hasReceivableAccountId = assetAccounts.some((account) => account.id === receivableAccountId);
+  const hasSalesAccountId = incomeAccounts.some((account) => account.id === salesAccountId);
+  const hasVatPayableAccountId = liabilityAccounts.some((account) => account.id === vatPayableAccountId);
+  const hasPayableAccountId = liabilityAccounts.some((account) => account.id === payableAccountId);
+  const hasPurchaseAccountId = expenseAccounts.some((account) => account.id === purchaseAccountId);
+  const hasVatReceivableAccountId = assetAccounts.some((account) => account.id === vatReceivableAccountId);
+
+  useEffect(() => {
+    if (defaultPartyId && !hasPartyId) setValue('partyId', defaultPartyId, { shouldValidate: true });
+    if (defaultItemId && !hasItemId) setValue('itemId', defaultItemId, { shouldValidate: true });
+    if (defaultWarehouseId && !hasWarehouseId) setValue('warehouseId', defaultWarehouseId, { shouldValidate: true });
+
+    if (kind === 'purchase') {
+      if (defaultPayableAccountId && !hasPayableAccountId) setValue('payableAccountId', defaultPayableAccountId, { shouldValidate: true });
+      if (defaultPurchaseAccountId && !hasPurchaseAccountId) setValue('purchaseAccountId', defaultPurchaseAccountId, { shouldValidate: true });
+      if (defaultVatReceivableAccountId && !hasVatReceivableAccountId) {
+        setValue('vatReceivableAccountId', defaultVatReceivableAccountId, { shouldValidate: true });
+      }
+      return;
+    }
+
+    if (defaultReceivableAccountId && !hasReceivableAccountId) setValue('receivableAccountId', defaultReceivableAccountId, { shouldValidate: true });
+    if (defaultSalesAccountId && !hasSalesAccountId) setValue('salesAccountId', defaultSalesAccountId, { shouldValidate: true });
+    if (defaultVatPayableAccountId && !hasVatPayableAccountId) setValue('vatPayableAccountId', defaultVatPayableAccountId, { shouldValidate: true });
+  }, [
+    defaultItemId,
+    defaultPartyId,
+    defaultPayableAccountId,
+    defaultPurchaseAccountId,
+    defaultReceivableAccountId,
+    defaultSalesAccountId,
+    defaultVatPayableAccountId,
+    defaultVatReceivableAccountId,
+    defaultWarehouseId,
+    hasItemId,
+    hasPartyId,
+    hasPayableAccountId,
+    hasPurchaseAccountId,
+    hasReceivableAccountId,
+    hasSalesAccountId,
+    hasVatPayableAccountId,
+    hasVatReceivableAccountId,
+    hasWarehouseId,
+    kind,
+    setValue,
+  ]);
+
+  useEffect(() => {
+    if (!selectedItem) return;
+    const nextRate = kind === 'purchase' ? Number(selectedItem.purchaseRate) : Number(selectedItem.saleRate);
+    setValue('rate', Number.isFinite(nextRate) ? nextRate : 0, { shouldValidate: true });
+    setValue('vatRate', Number(selectedItem.vatRate) || 13, { shouldValidate: true });
+  }, [kind, selectedItem, setValue]);
 
   return (
     <Grid>
@@ -156,7 +273,7 @@ function InvoiceFields() {
             { value: 'sales', label: 'Sales Invoice' },
             { value: 'purchase', label: 'Purchase Invoice' },
           ]}
-          defaultValue="sales"
+          value={kind ?? 'sales'}
           onChange={(value) => setValue('kind', (value as InvoiceFormValue['kind']) ?? 'sales')}
         />
       </Grid.Col>
@@ -170,31 +287,34 @@ function InvoiceFields() {
         <Select
           label={kind === 'purchase' ? 'Vendor' : 'Customer'}
           data={parties.map((party) => ({ value: party.id, label: party.name }))}
+          value={partyId || defaultPartyId || null}
           onChange={(value) => setValue('partyId', value ?? '')}
         />
       </Grid.Col>
       <Grid.Col span={{ base: 12, sm: 4 }}>
         <Select
           label="Item"
-          data={activeItems.map((item) => ({ value: item.id, label: `${item.sku} - ${item.name}` }))}
+          data={activeItems.map(toOption)}
+          value={itemId || defaultItemId || null}
           onChange={(value) => setValue('itemId', value ?? '')}
         />
       </Grid.Col>
       <Grid.Col span={{ base: 12, sm: 4 }}>
         <Select
           label="Warehouse"
-          data={activeWarehouses.map((warehouse) => ({ value: warehouse.id, label: `${warehouse.code} - ${warehouse.name}` }))}
+          data={activeWarehouses.map(toOption)}
+          value={warehouseId || defaultWarehouseId || null}
           onChange={(value) => setValue('warehouseId', value ?? '')}
         />
       </Grid.Col>
       <Grid.Col span={{ base: 12, sm: 2 }}>
-        <NumberInput label="Qty" min={0.001} onChange={(value) => setValue('quantity', Number(value) || 0)} />
+        <NumberInput label="Qty" min={0.001} value={quantity} onChange={(value) => setValue('quantity', Number(value) || 0)} />
       </Grid.Col>
       <Grid.Col span={{ base: 12, sm: 2 }}>
-        <NumberInput label="Rate" min={0} onChange={(value) => setValue('rate', Number(value) || 0)} />
+        <NumberInput label="Rate" min={0} value={rate} onChange={(value) => setValue('rate', Number(value) || 0)} />
       </Grid.Col>
       <Grid.Col span={{ base: 12, sm: 2 }}>
-        <NumberInput label="VAT %" min={0} defaultValue={13} onChange={(value) => setValue('vatRate', Number(value) || 0)} />
+        <NumberInput label="VAT %" min={0} value={vatRate} onChange={(value) => setValue('vatRate', Number(value) || 0)} />
       </Grid.Col>
       <Grid.Col span={{ base: 12, sm: 3 }}>
         <Select
@@ -203,6 +323,11 @@ function InvoiceFields() {
             value: account.id,
             label: `${account.code} - ${account.name}`,
           }))}
+          value={
+            kind === 'purchase'
+              ? payableAccountId || defaultPayableAccountId || null
+              : receivableAccountId || defaultReceivableAccountId || null
+          }
           onChange={(value) => setValue(kind === 'purchase' ? 'payableAccountId' : 'receivableAccountId', value ?? '')}
         />
       </Grid.Col>
@@ -213,6 +338,11 @@ function InvoiceFields() {
             value: account.id,
             label: `${account.code} - ${account.name}`,
           }))}
+          value={
+            kind === 'purchase'
+              ? purchaseAccountId || defaultPurchaseAccountId || null
+              : salesAccountId || defaultSalesAccountId || null
+          }
           onChange={(value) => setValue(kind === 'purchase' ? 'purchaseAccountId' : 'salesAccountId', value ?? '')}
         />
       </Grid.Col>
@@ -223,6 +353,11 @@ function InvoiceFields() {
             value: account.id,
             label: `${account.code} - ${account.name}`,
           }))}
+          value={
+            kind === 'purchase'
+              ? vatReceivableAccountId || defaultVatReceivableAccountId || null
+              : vatPayableAccountId || defaultVatPayableAccountId || null
+          }
           onChange={(value) => setValue(kind === 'purchase' ? 'vatReceivableAccountId' : 'vatPayableAccountId', value ?? '')}
         />
       </Grid.Col>
@@ -241,6 +376,22 @@ function SettlementFields() {
   const activeAccounts = data?.accounts.filter((account) => account.active) ?? [];
   const assetAccounts = activeAccounts.filter((account) => account.type === 'ASSET');
   const liabilityAccounts = activeAccounts.filter((account) => account.type === 'LIABILITY');
+  const cashAccount = watch('cashAccount');
+  const partyAccount = watch('partyAccount');
+  const amount = watch('amount');
+  const defaultCashAccount = findAccountId(assetAccounts, ['cash', 'bank']);
+  const defaultPartyAccount =
+    kind === 'payment'
+      ? findAccountId(liabilityAccounts, ['payable', 'vendor', 'creditor'])
+      : findAccountId(assetAccounts, ['receivable', 'customer', 'debtor'], 1);
+  const hasCashAccount = assetAccounts.some((account) => account.id === cashAccount);
+  const hasPartyAccount = (kind === 'payment' ? liabilityAccounts : assetAccounts).some((account) => account.id === partyAccount);
+
+  useEffect(() => {
+    setValue('kind', kind, { shouldValidate: true });
+    if (defaultCashAccount && !hasCashAccount) setValue('cashAccount', defaultCashAccount, { shouldValidate: true });
+    if (defaultPartyAccount && !hasPartyAccount) setValue('partyAccount', defaultPartyAccount, { shouldValidate: true });
+  }, [defaultCashAccount, defaultPartyAccount, hasCashAccount, hasPartyAccount, kind, setValue]);
 
   return (
     <Grid>
@@ -251,7 +402,7 @@ function SettlementFields() {
             { value: 'receipt', label: 'Receipt' },
             { value: 'payment', label: 'Payment' },
           ]}
-          value={kind}
+          value={kind ?? 'receipt'}
           onChange={(value) => setValue('kind', (value as SettlementFormValue['kind']) ?? 'receipt')}
         />
       </Grid.Col>
@@ -265,6 +416,7 @@ function SettlementFields() {
         <Select
           label="Cash / bank A/C"
           data={assetAccounts.map((account) => ({ value: account.id, label: `${account.code} - ${account.name}` }))}
+          value={cashAccount || defaultCashAccount || null}
           onChange={(value) => setValue('cashAccount', value ?? '')}
         />
       </Grid.Col>
@@ -275,11 +427,12 @@ function SettlementFields() {
             value: account.id,
             label: `${account.code} - ${account.name}`,
           }))}
+          value={partyAccount || defaultPartyAccount || null}
           onChange={(value) => setValue('partyAccount', value ?? '')}
         />
       </Grid.Col>
       <Grid.Col span={{ base: 12, sm: 2 }}>
-        <NumberInput label="Amount" min={0.01} onChange={(value) => setValue('amount', Number(value) || 0)} />
+        <NumberInput label="Amount" min={0.01} value={amount} onChange={(value) => setValue('amount', Number(value) || 0)} />
       </Grid.Col>
       <Grid.Col span={{ base: 12, sm: 4 }}>
         <TextInput label="Narration" {...register('narration')} />
@@ -296,6 +449,16 @@ function JournalFields() {
   const dateAd = watch('dateAd');
   const activeAccounts = data?.accounts.filter((account) => account.active) ?? [];
   const accountOptions = activeAccounts.map((account) => ({ value: account.id, label: `${account.code} - ${account.name}` }));
+  const debitAccount = watch('debitAccount');
+  const creditAccount = watch('creditAccount');
+  const amount = watch('amount');
+  const defaultDebitAccount = activeAccounts[0]?.id ?? '';
+  const defaultCreditAccount = activeAccounts.find((account) => account.id !== defaultDebitAccount)?.id ?? '';
+
+  useEffect(() => {
+    if (defaultDebitAccount && !debitAccount) setValue('debitAccount', defaultDebitAccount, { shouldValidate: true });
+    if (defaultCreditAccount && !creditAccount) setValue('creditAccount', defaultCreditAccount, { shouldValidate: true });
+  }, [creditAccount, debitAccount, defaultCreditAccount, defaultDebitAccount, setValue]);
 
   return (
     <Grid>
@@ -306,13 +469,23 @@ function JournalFields() {
         <BsAdDatePicker label="Journal date" value={dateAd} bsValue="2083-04-01" mode={calendarMode} onChange={(next) => setValue('dateAd', next)} />
       </Grid.Col>
       <Grid.Col span={{ base: 12, sm: 3 }}>
-        <NumberInput label="Amount" min={0.01} onChange={(value) => setValue('amount', Number(value) || 0)} />
+        <NumberInput label="Amount" min={0.01} value={amount} onChange={(value) => setValue('amount', Number(value) || 0)} />
       </Grid.Col>
       <Grid.Col span={{ base: 12, sm: 3 }}>
-        <Select label="Debit A/C" data={accountOptions} onChange={(value) => setValue('debitAccount', value ?? '')} />
+        <Select
+          label="Debit A/C"
+          data={accountOptions}
+          value={debitAccount || defaultDebitAccount || null}
+          onChange={(value) => setValue('debitAccount', value ?? '')}
+        />
       </Grid.Col>
       <Grid.Col span={{ base: 12, sm: 3 }}>
-        <Select label="Credit A/C" data={accountOptions} onChange={(value) => setValue('creditAccount', value ?? '')} />
+        <Select
+          label="Credit A/C"
+          data={accountOptions}
+          value={creditAccount || defaultCreditAccount || null}
+          onChange={(value) => setValue('creditAccount', value ?? '')}
+        />
       </Grid.Col>
       <Grid.Col span={{ base: 12, sm: 3 }}>
         <TextInput label="Narration" {...register('narration')} />
@@ -344,7 +517,18 @@ export function AccountingDashboard() {
       });
     },
   });
+  const ensurePostingContext = () => {
+    if (tenantId && fiscalYearId) return true;
+    notifications.show({
+      color: 'yellow',
+      title: 'Company context required',
+      message: 'Select a company and fiscal year before posting vouchers.',
+    });
+    return false;
+  };
   const onSubmit: SubmitHandler<InvoiceFormValue> = (values) => {
+    if (!ensurePostingContext()) return;
+
     const common = {
       tenantId,
       fiscalYearId,
@@ -378,6 +562,8 @@ export function AccountingDashboard() {
     });
   };
   const onSettlementSubmit: SubmitHandler<SettlementFormValue> = (values) => {
+    if (!ensurePostingContext()) return;
+
     postMutation.mutate({
       path: values.kind === 'payment' ? '/api/accounting/payments' : '/api/accounting/receipts',
       body:
@@ -405,6 +591,8 @@ export function AccountingDashboard() {
     });
   };
   const onJournalSubmit: SubmitHandler<JournalFormValue> = (values) => {
+    if (!ensurePostingContext()) return;
+
     postMutation.mutate({
       path: '/api/accounting/journals',
       body: {
@@ -471,8 +659,15 @@ export function AccountingDashboard() {
             invoiceNo: '',
             kind: activeWorkflow === 'purchase' ? 'purchase' : 'sales',
             dateAd: '2026-07-17',
-            party: '',
-            item: '',
+            partyId: '',
+            itemId: '',
+            warehouseId: '',
+            receivableAccountId: '',
+            salesAccountId: '',
+            vatPayableAccountId: '',
+            payableAccountId: '',
+            purchaseAccountId: '',
+            vatReceivableAccountId: '',
             quantity: 1,
             rate: 0,
             vatRate: 13,
