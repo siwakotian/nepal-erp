@@ -7,6 +7,7 @@ import { useMutation } from '@tanstack/react-query';
 import { Controller, useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { apiBaseUrl, LoginResponse } from '../../lib/api';
+import { queryClient } from '../../services/api-client';
 import { useErpStore } from '../../stores/use-erp-store';
 
 const loginSchema = z.object({
@@ -15,6 +16,18 @@ const loginSchema = z.object({
 });
 
 type LoginFormValue = z.infer<typeof loginSchema>;
+
+function tokenExpiresAt(token: string) {
+  const [, payload] = token.split('.');
+  if (!payload) return undefined;
+  try {
+    const normalized = payload.replace(/-/g, '+').replace(/_/g, '/');
+    const decoded = JSON.parse(window.atob(normalized)) as { exp?: number };
+    return decoded.exp ? decoded.exp * 1000 : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 async function loginRequest(values: LoginFormValue) {
   const response = await fetch(`${apiBaseUrl()}/api/auth/login`, {
@@ -41,6 +54,7 @@ export function LoginScreen() {
   const mutation = useMutation({
     mutationFn: loginRequest,
     onSuccess: (result) => {
+      queryClient.clear();
       setAuth({
         token: result.accessToken,
         refreshToken: result.refreshToken,
@@ -48,6 +62,7 @@ export function LoginScreen() {
         tenantId: result.user.tenantId,
         isSuperadmin: result.user.isSuperadmin,
         permissions: result.user.permissions,
+        expiresAt: tokenExpiresAt(result.accessToken),
       });
       if (result.user.tenantId) setCompany({ tenantId: result.user.tenantId });
       notifications.show({ color: 'teal', title: 'Login success', message: 'ERP session started' });

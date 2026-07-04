@@ -2,7 +2,7 @@
 
 import { QueryClient } from '@tanstack/react-query';
 import { apiBaseUrl } from '../lib/api';
-import { useErpStore } from '../stores/use-erp-store';
+import { isAuthExpired, useErpStore } from '../stores/use-erp-store';
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -21,7 +21,14 @@ export const queryClient = new QueryClient({
 });
 
 export async function erpFetch<T>(path: string, init?: RequestInit): Promise<T> {
-  const token = useErpStore.getState().auth?.token;
+  const auth = useErpStore.getState().auth;
+  if (isAuthExpired(auth)) {
+    useErpStore.getState().logout();
+    queryClient.clear();
+    throw new Error('Session expired. Please sign in again.');
+  }
+
+  const token = auth?.token;
   const response = await fetch(`${apiBaseUrl()}${path}`, {
     ...init,
     headers: {
@@ -30,6 +37,12 @@ export async function erpFetch<T>(path: string, init?: RequestInit): Promise<T> 
       ...init?.headers,
     },
   });
+
+  if (response.status === 401) {
+    useErpStore.getState().logout();
+    queryClient.clear();
+    throw new Error('Session expired. Please sign in again.');
+  }
 
   if (!response.ok) {
     const body = await response.json().catch(() => ({ message: response.statusText }));

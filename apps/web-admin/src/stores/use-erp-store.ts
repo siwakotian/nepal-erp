@@ -11,6 +11,7 @@ export interface AuthState {
   tenantId?: string;
   isSuperadmin: boolean;
   permissions: string[];
+  expiresAt?: number;
 }
 
 interface UiPreferences {
@@ -45,6 +46,10 @@ const defaultCompany: CompanyContext = {
   fiscalYearLabel: '2083/84',
   calendarMode: 'BOTH',
 };
+
+export function isAuthExpired(auth: AuthState | null) {
+  return Boolean(auth?.expiresAt && auth.expiresAt <= Date.now() + 30_000);
+}
 
 export const useErpStore = create<ErpState>()(
   persist(
