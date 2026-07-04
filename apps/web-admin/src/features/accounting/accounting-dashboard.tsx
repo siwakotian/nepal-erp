@@ -1,13 +1,36 @@
 'use client';
 
-import { Button, Card, Grid, Group, NumberInput, Select, SimpleGrid, Stack, Text, TextInput, Title } from '@mantine/core';
+import {
+  Alert,
+  Button,
+  Card,
+  Grid,
+  Group,
+  Loader,
+  NumberInput,
+  Select,
+  SimpleGrid,
+  Stack,
+  Tabs,
+  Text,
+  TextInput,
+  Title,
+} from '@mantine/core';
 import type { ColDef } from 'ag-grid-community';
 import { SubmitHandler, useFormContext } from 'react-hook-form';
 import { z } from 'zod';
 import { BsAdDatePicker } from '../../components/date/bs-ad-date-picker';
 import { FormShell } from '../../components/forms/form-shell';
 import { AgGridTable } from '../../components/tables/ag-grid-table';
+import {
+  JournalRegisterEntry,
+  PurchaseInvoice,
+  SalesInvoice,
+  TrialBalanceRow,
+  VatBookRow,
+} from '../../lib/api';
 import { useErpStore } from '../../stores/use-erp-store';
+import { useAccountingDashboard } from './use-accounting-dashboard';
 
 const invoiceSchema = z.object({
   invoiceNo: z.string().min(1, 'Invoice number is required'),
@@ -22,19 +45,56 @@ const invoiceSchema = z.object({
 
 type InvoiceFormValue = z.infer<typeof invoiceSchema>;
 
-const ledgerRows = [
-  { voucherNo: 'SI-001', dateAd: '2026-07-17', account: '1100 - Trade Receivable', debit: 11300, credit: 0, balance: 11300 },
-  { voucherNo: 'RV-001', dateAd: '2026-07-18', account: '1000 - Cash', debit: 11300, credit: 0, balance: 22600 },
-  { voucherNo: 'PV-001', dateAd: '2026-07-19', account: '2100 - Vendor Payable', debit: 0, credit: 7200, balance: 15400 },
+const money = (value: string | number) =>
+  Number(value).toLocaleString('en-NP', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+const salesColumns: ColDef<SalesInvoice>[] = [
+  { field: 'invoiceNo', headerName: 'Invoice No.' },
+  { headerName: 'Customer', valueGetter: ({ data }) => data?.customer?.name ?? '-' },
+  { field: 'dateAd', headerName: 'Date A.D.', valueFormatter: ({ value }) => String(value ?? '').slice(0, 10) },
+  { field: 'subtotal', headerName: 'Taxable', type: 'numericColumn', valueFormatter: ({ value }) => money(value ?? 0) },
+  { field: 'vatAmount', headerName: 'VAT', type: 'numericColumn', valueFormatter: ({ value }) => money(value ?? 0) },
+  { field: 'total', headerName: 'Total', type: 'numericColumn', valueFormatter: ({ value }) => money(value ?? 0) },
+  { field: 'status', headerName: 'Status' },
 ];
 
-const ledgerColumns: ColDef<(typeof ledgerRows)[number]>[] = [
-  { field: 'dateAd', headerName: 'Date A.D.' },
+const purchaseColumns: ColDef<PurchaseInvoice>[] = [
+  { field: 'invoiceNo', headerName: 'Invoice No.' },
+  { headerName: 'Vendor', valueGetter: ({ data }) => data?.vendor?.name ?? '-' },
+  { field: 'dateAd', headerName: 'Date A.D.', valueFormatter: ({ value }) => String(value ?? '').slice(0, 10) },
+  { field: 'subtotal', headerName: 'Taxable', type: 'numericColumn', valueFormatter: ({ value }) => money(value ?? 0) },
+  { field: 'vatAmount', headerName: 'VAT', type: 'numericColumn', valueFormatter: ({ value }) => money(value ?? 0) },
+  { field: 'total', headerName: 'Total', type: 'numericColumn', valueFormatter: ({ value }) => money(value ?? 0) },
+  { field: 'status', headerName: 'Status' },
+];
+
+const journalColumns: ColDef<JournalRegisterEntry>[] = [
   { field: 'voucherNo', headerName: 'Voucher' },
-  { field: 'account', headerName: 'Account', minWidth: 220 },
-  { field: 'debit', headerName: 'Debit', type: 'numericColumn' },
-  { field: 'credit', headerName: 'Credit', type: 'numericColumn' },
-  { field: 'balance', headerName: 'Balance', type: 'numericColumn' },
+  { field: 'dateAd', headerName: 'Date A.D.', valueFormatter: ({ value }) => String(value ?? '').slice(0, 10) },
+  { field: 'source', headerName: 'Source' },
+  { field: 'narration', headerName: 'Narration', minWidth: 220 },
+  { field: 'debit', headerName: 'Debit', type: 'numericColumn', valueFormatter: ({ value }) => money(value ?? 0) },
+  { field: 'credit', headerName: 'Credit', type: 'numericColumn', valueFormatter: ({ value }) => money(value ?? 0) },
+];
+
+const trialColumns: ColDef<TrialBalanceRow>[] = [
+  { field: 'code', headerName: 'Code' },
+  { field: 'name', headerName: 'Account', minWidth: 220 },
+  { field: 'type', headerName: 'Type' },
+  { field: 'debit', headerName: 'Debit', type: 'numericColumn', valueFormatter: ({ value }) => money(value ?? 0) },
+  { field: 'credit', headerName: 'Credit', type: 'numericColumn', valueFormatter: ({ value }) => money(value ?? 0) },
+  { field: 'balance', headerName: 'Balance', type: 'numericColumn', valueFormatter: ({ value }) => money(value ?? 0) },
+];
+
+const vatColumns: ColDef<VatBookRow>[] = [
+  { field: 'invoiceNo', headerName: 'Invoice No.' },
+  { field: 'partyName', headerName: 'Party', minWidth: 220 },
+  { field: 'panVatNo', headerName: 'PAN/VAT' },
+  { field: 'dateAd', headerName: 'Date A.D.', valueFormatter: ({ value }) => String(value ?? '').slice(0, 10) },
+  { field: 'taxableAmount', headerName: 'Taxable', type: 'numericColumn', valueFormatter: ({ value }) => money(value ?? 0) },
+  { field: 'vatAmount', headerName: 'VAT', type: 'numericColumn', valueFormatter: ({ value }) => money(value ?? 0) },
+  { field: 'total', headerName: 'Total', type: 'numericColumn', valueFormatter: ({ value }) => money(value ?? 0) },
+  { field: 'status', headerName: 'Status' },
 ];
 
 function InvoiceFields() {
@@ -78,7 +138,16 @@ function InvoiceFields() {
 }
 
 export function AccountingDashboard() {
+  const tenantId = useErpStore((state) => state.company.tenantId);
+  const fiscalYearId = useErpStore((state) => state.company.fiscalYearId);
+  const { data, error, isLoading, refetch } = useAccountingDashboard(tenantId, fiscalYearId);
   const onSubmit: SubmitHandler<InvoiceFormValue> = () => undefined;
+
+  const salesTotal = data?.salesInvoices.reduce((sum, invoice) => sum + Number(invoice.total), 0) ?? 0;
+  const purchaseTotal = data?.purchaseInvoices.reduce((sum, invoice) => sum + Number(invoice.total), 0) ?? 0;
+  const vatPayable =
+    (data?.salesVatBook.reduce((sum, row) => sum + row.vatAmount, 0) ?? 0) -
+    (data?.purchaseVatBook.reduce((sum, row) => sum + row.vatAmount, 0) ?? 0);
 
   return (
     <Stack id="accounting" gap="md">
@@ -90,14 +159,30 @@ export function AccountingDashboard() {
         <Group>
           <Button variant="light">Receipt</Button>
           <Button variant="light">Payment</Button>
-          <Button>Journal</Button>
+          <Button onClick={() => refetch()}>Refresh</Button>
         </Group>
       </Group>
 
+      {!tenantId ? <Alert color="yellow">Select or load a company before viewing accounting data.</Alert> : null}
+      {error ? (
+        <Alert color="red" title="Unable to load accounting data">
+          {error instanceof Error ? error.message : 'Accounting request failed'}
+        </Alert>
+      ) : null}
+
       <SimpleGrid cols={{ base: 1, sm: 3 }}>
-        <Card withBorder radius="md"><Text c="dimmed">Receivable</Text><Title order={3}>रु 113,000.00</Title></Card>
-        <Card withBorder radius="md"><Text c="dimmed">Payable</Text><Title order={3}>रु 72,000.00</Title></Card>
-        <Card withBorder radius="md"><Text c="dimmed">VAT Payable</Text><Title order={3}>रु 14,690.00</Title></Card>
+        <Card withBorder radius="md">
+          <Text c="dimmed">Sales Register</Text>
+          <Title order={3}>NPR {money(salesTotal)}</Title>
+        </Card>
+        <Card withBorder radius="md">
+          <Text c="dimmed">Purchase Register</Text>
+          <Title order={3}>NPR {money(purchaseTotal)}</Title>
+        </Card>
+        <Card withBorder radius="md">
+          <Text c="dimmed">Net VAT</Text>
+          <Title order={3}>NPR {money(vatPayable)}</Title>
+        </Card>
       </SimpleGrid>
 
       <FormShell
@@ -111,10 +196,42 @@ export function AccountingDashboard() {
 
       <Card withBorder radius="md" id="reports">
         <Group justify="space-between" mb="md">
-          <Title order={3}>Ledger</Title>
-          <Text size="sm" c="dimmed">AG Grid wrapper for ledger, trial balance, VAT books, registers, and MIS reports.</Text>
+          <div>
+            <Title order={3}>Accounting Reports</Title>
+            <Text size="sm" c="dimmed">AG Grid reports backed by live API data.</Text>
+          </div>
+          {isLoading ? <Loader size="sm" /> : null}
         </Group>
-        <AgGridTable rows={ledgerRows} columns={ledgerColumns} />
+
+        <Tabs defaultValue="sales">
+          <Tabs.List>
+            <Tabs.Tab value="sales">Sales Register</Tabs.Tab>
+            <Tabs.Tab value="purchases">Purchase Register</Tabs.Tab>
+            <Tabs.Tab value="journals">Journal Register</Tabs.Tab>
+            <Tabs.Tab value="trial">Trial Balance</Tabs.Tab>
+            <Tabs.Tab value="sales-vat">VAT Sales Book</Tabs.Tab>
+            <Tabs.Tab value="purchase-vat">VAT Purchase Book</Tabs.Tab>
+          </Tabs.List>
+
+          <Tabs.Panel value="sales" pt="md">
+            <AgGridTable rows={data?.salesInvoices ?? []} columns={salesColumns} />
+          </Tabs.Panel>
+          <Tabs.Panel value="purchases" pt="md">
+            <AgGridTable rows={data?.purchaseInvoices ?? []} columns={purchaseColumns} />
+          </Tabs.Panel>
+          <Tabs.Panel value="journals" pt="md">
+            <AgGridTable rows={data?.journals ?? []} columns={journalColumns} />
+          </Tabs.Panel>
+          <Tabs.Panel value="trial" pt="md">
+            <AgGridTable rows={data?.trialBalance ?? []} columns={trialColumns} />
+          </Tabs.Panel>
+          <Tabs.Panel value="sales-vat" pt="md">
+            <AgGridTable rows={data?.salesVatBook ?? []} columns={vatColumns} />
+          </Tabs.Panel>
+          <Tabs.Panel value="purchase-vat" pt="md">
+            <AgGridTable rows={data?.purchaseVatBook ?? []} columns={vatColumns} />
+          </Tabs.Panel>
+        </Tabs>
       </Card>
     </Stack>
   );
