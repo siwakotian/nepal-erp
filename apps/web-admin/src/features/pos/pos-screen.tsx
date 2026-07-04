@@ -1,29 +1,29 @@
 'use client';
 
-import { Alert, Badge, Button, Card, Grid, Group, Loader, NumberInput, SimpleGrid, Stack, Text, TextInput, Title } from '@mantine/core';
+import { Alert, Badge, Button, Card, Grid, Group, Loader, NumberInput, Select, SimpleGrid, Stack, Text, TextInput, Title } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import type { ColDef } from 'ag-grid-community';
+import type { ColDef, ICellRendererParams } from 'ag-grid-community';
 import { useMemo, useState } from 'react';
 import { AgGridTable } from '../../components/tables/ag-grid-table';
-import { PosTerminal } from '../../lib/api';
+import { InventoryItem, PosTerminal } from '../../lib/api';
 import { useErpStore } from '../../stores/use-erp-store';
+import { useInventoryDashboard } from '../inventory/use-inventory-dashboard';
 import { usePosDashboard, useRegisterPosTerminal } from './use-pos-dashboard';
 
-const cartRows = [
-  { sku: 'ITEM-001', name: 'Retail Item', quantity: 2, rate: 500, total: 1000 },
-  { sku: 'ITEM-002', name: 'VAT Item', quantity: 1, rate: 1130, total: 1130 },
-];
+interface CartLine {
+  itemId: string;
+  sku: string;
+  name: string;
+  quantity: number;
+  rate: number;
+  vatRate: number;
+  taxable: number;
+  vatAmount: number;
+  total: number;
+}
 
 const money = (value: string | number) =>
   Number(value).toLocaleString('en-NP', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-
-const cartColumns: ColDef<(typeof cartRows)[number]>[] = [
-  { field: 'sku', headerName: 'SKU' },
-  { field: 'name', headerName: 'Item', minWidth: 180 },
-  { field: 'quantity', headerName: 'Qty', type: 'numericColumn' },
-  { field: 'rate', headerName: 'Rate', type: 'numericColumn', valueFormatter: ({ value }) => money(value ?? 0) },
-  { field: 'total', headerName: 'Total', type: 'numericColumn', valueFormatter: ({ value }) => money(value ?? 0) },
-];
 
 const terminalColumns: ColDef<PosTerminal>[] = [
   { field: 'terminalId', headerName: 'Terminal ID', minWidth: 220 },
@@ -35,10 +35,75 @@ const terminalColumns: ColDef<PosTerminal>[] = [
 export function PosScreen() {
   const tenantId = useErpStore((state) => state.company.tenantId);
   const { data: terminals, error, isLoading, refetch } = usePosDashboard(tenantId);
+  const { data: inventory, isLoading: inventoryLoading } = useInventoryDashboard(tenantId);
   const registerTerminal = useRegisterPosTerminal(tenantId);
   const [terminalId, setTerminalId] = useState('WEB-POS-01');
-  const grandTotal = useMemo(() => cartRows.reduce((sum, row) => sum + row.total, 0), []);
+  const [itemId, setItemId] = useState('');
+  const [barcode, setBarcode] = useState('');
+  const [quantity, setQuantity] = useState(1);
+  const [cartRows, setCartRows] = useState<CartLine[]>([]);
+  const activeItems = useMemo(() => inventory?.items.filter((item) => item.active) ?? [], [inventory?.items]);
+  const selectedItem = activeItems.find((item) => item.id === itemId) ?? activeItems.find((item) => item.sku.toLowerCase() === barcode.trim().toLowerCase());
+  const subtotal = useMemo(() => cartRows.reduce((sum, row) => sum + row.taxable, 0), [cartRows]);
+  const vatTotal = useMemo(() => cartRows.reduce((sum, row) => sum + row.vatAmount, 0), [cartRows]);
+  const grandTotal = useMemo(() => cartRows.reduce((sum, row) => sum + row.total, 0), [cartRows]);
   const activeTerminals = terminals?.filter((terminal) => terminal.active).length ?? 0;
+  const cartColumns: ColDef<CartLine>[] = [
+    { field: 'sku', headerName: 'SKU' },
+    { field: 'name', headerName: 'Item', minWidth: 180 },
+    { field: 'quantity', headerName: 'Qty', type: 'numericColumn' },
+    { field: 'rate', headerName: 'Rate', type: 'numericColumn', valueFormatter: ({ value }) => money(value ?? 0) },
+    { field: 'vatAmount', headerName: 'VAT', type: 'numericColumn', valueFormatter: ({ value }) => money(value ?? 0) },
+    { field: 'total', headerName: 'Total', type: 'numericColumn', valueFormatter: ({ value }) => money(value ?? 0) },
+    {
+      headerName: 'Action',
+      minWidth: 110,
+      suppressCsvExport: true,
+      cellRenderer: ({ data }: ICellRendererParams<CartLine>) =>
+        data ? (
+          <Button size="xs" color="red" variant="light" onClick={() => setCartRows((rows) => rows.filter((row) => row.itemId !== data.itemId))}>
+            Remove
+          </Button>
+        ) : null,
+    },
+  ];
+
+  const addItem = (item?: InventoryItem) => {
+    const nextItem = item ?? selectedItem;
+    const nextQuantity = Number(quantity) || 0;
+    if (!nextItem) {
+      notifications.show({ color: 'yellow', title: 'Item required', message: 'Select or scan an active item.' });
+      return;
+    }
+    if (nextQuantity <= 0) {
+      notifications.show({ color: 'yellow', title: 'Quantity required', message: 'Enter a quantity greater than zero.' });
+      return;
+    }
+
+    const rate = Number(nextItem.saleRate) || 0;
+    const vatRate = Number(nextItem.vatRate) || 0;
+    setCartRows((rows) => {
+      const existing = rows.find((row) => row.itemId === nextItem.id);
+      const nextQty = (existing?.quantity ?? 0) + nextQuantity;
+      const taxable = nextQty * rate;
+      const vatAmount = (taxable * vatRate) / 100;
+      const nextLine: CartLine = {
+        itemId: nextItem.id,
+        sku: nextItem.sku,
+        name: nextItem.name,
+        quantity: nextQty,
+        rate,
+        vatRate,
+        taxable,
+        vatAmount,
+        total: taxable + vatAmount,
+      };
+      return existing ? rows.map((row) => (row.itemId === nextItem.id ? nextLine : row)) : [...rows, nextLine];
+    });
+    setItemId('');
+    setBarcode('');
+    setQuantity(1);
+  };
 
   const syncTerminal = async () => {
     try {
@@ -79,9 +144,25 @@ export function PosScreen() {
         <Grid.Col span={{ base: 12, lg: 8 }}>
           <Card withBorder radius="md">
             <Group mb="md" grow>
-              <TextInput label="Barcode / SKU" placeholder="Ctrl + F to search" />
-              <NumberInput label="Qty" min={1} defaultValue={1} />
-              <Button mt={24}>Add Item</Button>
+              <Select
+                searchable
+                label="Item"
+                placeholder={inventoryLoading ? 'Loading items...' : 'Search item'}
+                data={activeItems.map((item) => ({ value: item.id, label: `${item.sku} - ${item.name}` }))}
+                value={itemId || null}
+                onChange={(value) => setItemId(value ?? '')}
+              />
+              <TextInput
+                label="Barcode / SKU"
+                placeholder="Scan or type SKU"
+                value={barcode}
+                onChange={(event) => setBarcode(event.currentTarget.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') addItem();
+                }}
+              />
+              <NumberInput label="Qty" min={1} value={quantity} onChange={(value) => setQuantity(Number(value) || 1)} />
+              <Button mt={24} onClick={() => addItem()}>Add Item</Button>
             </Group>
             <AgGridTable rows={cartRows} columns={cartColumns} height={320} />
           </Card>
@@ -89,6 +170,10 @@ export function PosScreen() {
         <Grid.Col span={{ base: 12, lg: 4 }}>
           <Stack>
             <Card withBorder radius="md">
+              <Text c="dimmed">Taxable</Text>
+              <Title order={4}>NPR {money(subtotal)}</Title>
+              <Text c="dimmed" mt="sm">VAT</Text>
+              <Title order={4}>NPR {money(vatTotal)}</Title>
               <Text c="dimmed">Grand Total</Text>
               <Title order={1}>NPR {money(grandTotal)}</Title>
             </Card>
@@ -101,10 +186,10 @@ export function PosScreen() {
               </Stack>
             </Card>
             <SimpleGrid cols={2}>
-              <Button size="lg">F8 Sales</Button>
+              <Button size="lg" disabled={!cartRows.length}>F8 Sales</Button>
               <Button size="lg" variant="light">F5 Payment</Button>
               <Button size="lg" variant="light">F6 Receipt</Button>
-              <Button size="lg" color="red" variant="light">Esc Cancel</Button>
+              <Button size="lg" color="red" variant="light" onClick={() => setCartRows([])}>Esc Cancel</Button>
             </SimpleGrid>
           </Stack>
         </Grid.Col>
