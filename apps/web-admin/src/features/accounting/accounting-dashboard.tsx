@@ -27,6 +27,7 @@ import { FormShell } from '../../components/forms/form-shell';
 import { AgGridTable } from '../../components/tables/ag-grid-table';
 import {
   CashBookLine,
+  FinancialStatementRow,
   JournalRegisterEntry,
   PurchaseInvoice,
   SalesInvoice,
@@ -184,6 +185,13 @@ const cashBookColumns: ColDef<CashBookLine>[] = [
   { field: 'receipt', headerName: 'Receipt', type: 'numericColumn', valueFormatter: ({ value }) => money(value ?? 0) },
   { field: 'payment', headerName: 'Payment', type: 'numericColumn', valueFormatter: ({ value }) => money(value ?? 0) },
   { field: 'balance', headerName: 'Balance', type: 'numericColumn', valueFormatter: ({ value }) => money(value ?? 0) },
+];
+
+const statementColumns: ColDef<FinancialStatementRow>[] = [
+  { field: 'code', headerName: 'Code' },
+  { field: 'name', headerName: 'Account', minWidth: 220 },
+  { field: 'type', headerName: 'Type' },
+  { field: 'amount', headerName: 'Amount', type: 'numericColumn', valueFormatter: ({ value }) => money(value ?? 0) },
 ];
 
 const trialColumns: ColDef<TrialBalanceRow>[] = [
@@ -695,6 +703,10 @@ export function AccountingDashboard() {
   const vatPayable =
     (data?.salesVatBook.reduce((sum, row) => sum + row.vatAmount, 0) ?? 0) -
     (data?.purchaseVatBook.reduce((sum, row) => sum + row.vatAmount, 0) ?? 0);
+  const netProfit = data?.financialStatements?.profitAndLoss.totals.netProfit ?? 0;
+  const balanceSheetDifference =
+    (data?.financialStatements?.balanceSheet.totals.assets ?? 0) -
+    (data?.financialStatements?.balanceSheet.totals.liabilitiesAndEquity ?? 0);
 
   return (
     <Stack id="accounting" gap="md">
@@ -720,7 +732,7 @@ export function AccountingDashboard() {
         </Alert>
       ) : null}
 
-      <SimpleGrid cols={{ base: 1, sm: 3 }}>
+      <SimpleGrid cols={{ base: 1, sm: 5 }}>
         <Card withBorder radius="md">
           <Text c="dimmed">Sales Register</Text>
           <Title order={3}>NPR {money(salesTotal)}</Title>
@@ -732,6 +744,14 @@ export function AccountingDashboard() {
         <Card withBorder radius="md">
           <Text c="dimmed">Net VAT</Text>
           <Title order={3}>NPR {money(vatPayable)}</Title>
+        </Card>
+        <Card withBorder radius="md">
+          <Text c="dimmed">Net Profit</Text>
+          <Title order={3}>NPR {money(netProfit)}</Title>
+        </Card>
+        <Card withBorder radius="md">
+          <Text c="dimmed">B/S Difference</Text>
+          <Title order={3}>NPR {money(balanceSheetDifference)}</Title>
         </Card>
       </SimpleGrid>
 
@@ -836,6 +856,8 @@ export function AccountingDashboard() {
             <Tabs.Tab value="payments">Payments</Tabs.Tab>
             <Tabs.Tab value="cash-book">Cash Book</Tabs.Tab>
             <Tabs.Tab value="trial">Trial Balance</Tabs.Tab>
+            <Tabs.Tab value="profit-loss">Profit & Loss</Tabs.Tab>
+            <Tabs.Tab value="balance-sheet">Balance Sheet</Tabs.Tab>
             <Tabs.Tab value="sales-vat">VAT Sales Book</Tabs.Tab>
             <Tabs.Tab value="purchase-vat">VAT Purchase Book</Tabs.Tab>
           </Tabs.List>
@@ -860,6 +882,12 @@ export function AccountingDashboard() {
           </Tabs.Panel>
           <Tabs.Panel value="trial" pt="md">
             <AgGridTable rows={data?.trialBalance ?? []} columns={trialColumns} />
+          </Tabs.Panel>
+          <Tabs.Panel value="profit-loss" pt="md">
+            <AgGridTable rows={data?.financialStatements?.profitAndLoss.rows ?? []} columns={statementColumns} />
+          </Tabs.Panel>
+          <Tabs.Panel value="balance-sheet" pt="md">
+            <AgGridTable rows={data?.financialStatements?.balanceSheet.rows ?? []} columns={statementColumns} />
           </Tabs.Panel>
           <Tabs.Panel value="sales-vat" pt="md">
             <AgGridTable rows={data?.salesVatBook ?? []} columns={vatColumns} />
