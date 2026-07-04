@@ -1,7 +1,7 @@
 'use client';
 
 import { useHotkeys } from 'react-hotkeys-hook';
-import { openWorkflow } from '../../lib/workflow-navigation';
+import { openWorkflow, submitActiveWorkflow } from '../../lib/workflow-navigation';
 import { useErpStore } from '../../stores/use-erp-store';
 import { CommandPalette } from './command-palette';
 import { ShortcutHelpModal } from './shortcut-help-modal';
@@ -17,7 +17,10 @@ export function KeyboardShortcutProvider({ children }: { children: React.ReactNo
   useHotkeys('alt+j,f7', () => openWorkflow('journal'));
   useHotkeys('f2', () => openWorkflow('accounting'));
   useHotkeys('f4', () => openWorkflow('contra'));
-  useHotkeys('ctrl+enter', () => openWorkflow(useErpStore.getState().ui.activeWorkflow));
+  useHotkeys('ctrl+enter', (event) => {
+    event.preventDefault();
+    submitActiveWorkflow();
+  });
   useHotkeys('ctrl+f', (event) => {
     event.preventDefault();
     openWorkflow('reports');

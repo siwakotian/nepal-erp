@@ -28,3 +28,15 @@ export function openWorkflow(workflow: string) {
 
   notifications.show({ title: 'Workflow', message: `${next.label} ready` });
 }
+
+export function submitActiveWorkflow() {
+  const workflow = useErpStore.getState().ui.activeWorkflow;
+  const form = document.querySelector<HTMLFormElement>(`form[data-erp-workflow-form="${workflow}"]`);
+
+  if (!form) {
+    openWorkflow(workflow);
+    return;
+  }
+
+  form.requestSubmit();
+}

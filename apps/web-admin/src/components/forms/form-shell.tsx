@@ -12,6 +12,7 @@ interface FormShellProps<TSchema extends z.ZodTypeAny> {
   onSubmit: SubmitHandler<z.infer<TSchema>>;
   children: React.ReactNode;
   isSubmitting?: boolean;
+  workflowId?: string;
 }
 
 function collectErrorMessages(errors: FieldErrors<FieldValues>): string[] {
@@ -30,6 +31,7 @@ export function FormShell<TSchema extends z.ZodTypeAny>({
   onSubmit,
   children,
   isSubmitting = false,
+  workflowId,
 }: FormShellProps<TSchema>) {
   const form = useForm<z.infer<TSchema>>({
     resolver: zodResolver(schema),
@@ -41,7 +43,7 @@ export function FormShell<TSchema extends z.ZodTypeAny>({
   return (
     <FormProvider {...form}>
       <Paper withBorder radius="md" p="md">
-        <form onSubmit={form.handleSubmit(onSubmit)}>
+        <form data-erp-workflow-form={workflowId} onSubmit={form.handleSubmit(onSubmit)}>
           <Stack gap="md">
             {errorMessages.length ? (
               <Alert color="red" title="Check required fields">

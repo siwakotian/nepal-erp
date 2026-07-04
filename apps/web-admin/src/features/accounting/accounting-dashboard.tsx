@@ -752,6 +752,7 @@ export function AccountingDashboard() {
                 : 'Post Sales Invoice'
           }
           isSubmitting={postMutation.isPending}
+          workflowId={activeWorkflow === 'purchase' ? 'purchase' : 'sales'}
           onSubmit={onSubmit}
         >
           <InvoiceFields />
@@ -775,6 +776,7 @@ export function AccountingDashboard() {
             postMutation.isPending ? 'Posting...' : activeWorkflow === 'payment' ? 'Post Payment Voucher' : 'Post Receipt'
           }
           isSubmitting={postMutation.isPending}
+          workflowId={activeWorkflow === 'payment' ? 'payment' : 'receipt'}
           onSubmit={onSettlementSubmit}
         >
           <SettlementFields />
@@ -797,6 +799,7 @@ export function AccountingDashboard() {
             postMutation.isPending ? 'Posting...' : activeWorkflow === 'contra' ? 'Post Contra Voucher' : 'Post Journal Voucher'
           }
           isSubmitting={postMutation.isPending}
+          workflowId={activeWorkflow === 'contra' ? 'contra' : 'journal'}
           onSubmit={onJournalSubmit}
         >
           <JournalFields />
