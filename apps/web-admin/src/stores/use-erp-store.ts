@@ -24,11 +24,13 @@ interface UiPreferences {
 interface ErpState {
   auth: AuthState | null;
   company: CompanyContext;
+  selectedTenantId: string;
   enabledModules: ErpModuleKey[];
   ui: UiPreferences;
   shortcuts: Record<string, string>;
   setAuth: (auth: AuthState | null) => void;
   logout: () => void;
+  setSelectedTenantId: (tenantId: string) => void;
   setCompany: (company: Partial<CompanyContext>) => void;
   setEnabledModules: (modules: ErpModuleKey[]) => void;
   setCalendarMode: (mode: CalendarMode) => void;
@@ -56,6 +58,7 @@ export const useErpStore = create<ErpState>()(
     (set) => ({
       auth: null,
       company: defaultCompany,
+      selectedTenantId: '',
       enabledModules: ['developer-panel', 'tenants', 'accounting', 'inventory', 'pos', 'reports'],
       ui: {
         colorScheme: 'light',
@@ -83,6 +86,7 @@ export const useErpStore = create<ErpState>()(
       },
       setAuth: (auth) => set({ auth }),
       logout: () => set({ auth: null }),
+      setSelectedTenantId: (selectedTenantId) => set({ selectedTenantId }),
       setCompany: (company) => set((state) => ({ company: { ...state.company, ...company } })),
       setEnabledModules: (enabledModules) => set({ enabledModules }),
       setCalendarMode: (calendarMode) => set((state) => ({ company: { ...state.company, calendarMode } })),

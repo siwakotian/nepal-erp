@@ -33,9 +33,11 @@ function isModuleKey(value: string): value is ErpModuleKey {
 
 export function DeveloperPanelDashboard() {
   const { data, error, isLoading, refetch } = useDeveloperDashboard();
+  const selectedTenantId = useErpStore((state) => state.selectedTenantId);
+  const setSelectedTenantId = useErpStore((state) => state.setSelectedTenantId);
   const setCompany = useErpStore((state) => state.setCompany);
   const setEnabledModules = useErpStore((state) => state.setEnabledModules);
-  const selectedTenant = data?.tenants[0];
+  const selectedTenant = data?.tenants.find((tenant) => tenant.id === selectedTenantId) ?? data?.tenants[0];
   const activeLicense = selectedTenant?.licenses?.[0];
   const activeBranches = selectedTenant?.branches?.filter((branch) => branch.active).length ?? 0;
   const enabledModules = useMemo(
@@ -48,19 +50,19 @@ export function DeveloperPanelDashboard() {
 
   useEffect(() => {
     if (!selectedTenant) return;
+    if (!selectedTenantId) setSelectedTenantId(selectedTenant.id);
     setCompany({
       tenantId: selectedTenant.id,
       companyName: selectedTenant.name,
       branchId: selectedTenant.branches?.[0]?.id ?? '',
       branchName: selectedTenant.branches?.[0]?.name ?? 'Main Branch',
-      fiscalYearId: selectedTenant.defaultFiscalYearId ?? '',
       calendarMode:
         selectedTenant.defaultCalendar === 'AD' || selectedTenant.defaultCalendar === 'BS' || selectedTenant.defaultCalendar === 'BOTH'
           ? selectedTenant.defaultCalendar
           : 'BOTH',
     });
     setEnabledModules(['developer-panel', 'tenants', 'users', 'roles-permissions', ...enabledModules]);
-  }, [enabledModules, selectedTenant, setCompany, setEnabledModules]);
+  }, [enabledModules, selectedTenant, selectedTenantId, setCompany, setEnabledModules, setSelectedTenantId]);
 
   const controls = [
     {
