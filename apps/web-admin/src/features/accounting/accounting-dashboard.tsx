@@ -18,9 +18,9 @@ import {
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import type { ColDef } from 'ag-grid-community';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { SubmitHandler, useFormContext } from 'react-hook-form';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { z } from 'zod';
 import { BsAdDatePicker } from '../../components/date/bs-ad-date-picker';
 import { FormShell } from '../../components/forms/form-shell';
@@ -28,6 +28,7 @@ import { AgGridTable } from '../../components/tables/ag-grid-table';
 import {
   CashBookLine,
   FinancialStatementRow,
+  GeneralLedgerLine,
   JournalRegisterEntry,
   PurchaseInvoice,
   SalesInvoice,
@@ -192,6 +193,18 @@ const statementColumns: ColDef<FinancialStatementRow>[] = [
   { field: 'name', headerName: 'Account', minWidth: 220 },
   { field: 'type', headerName: 'Type' },
   { field: 'amount', headerName: 'Amount', type: 'numericColumn', valueFormatter: ({ value }) => money(value ?? 0) },
+];
+
+const ledgerColumns: ColDef<GeneralLedgerLine>[] = [
+  { field: 'voucherNo', headerName: 'Voucher' },
+  { field: 'dateAd', headerName: 'Date A.D.', valueFormatter: ({ value }) => String(value ?? '').slice(0, 10) },
+  { field: 'source', headerName: 'Source' },
+  { headerName: 'Opposite A/C', valueGetter: ({ data }) => data?.oppositeAccount ? `${data.oppositeAccount.code} - ${data.oppositeAccount.name}` : '-' },
+  { field: 'narration', headerName: 'Narration', minWidth: 220 },
+  { field: 'memo', headerName: 'Memo' },
+  { field: 'debit', headerName: 'Debit', type: 'numericColumn', valueFormatter: ({ value }) => money(value ?? 0) },
+  { field: 'credit', headerName: 'Credit', type: 'numericColumn', valueFormatter: ({ value }) => money(value ?? 0) },
+  { field: 'balance', headerName: 'Balance', type: 'numericColumn', valueFormatter: ({ value }) => money(value ?? 0) },
 ];
 
 const trialColumns: ColDef<TrialBalanceRow>[] = [
@@ -590,12 +603,32 @@ export function AccountingDashboard() {
   const fiscalYearId = useErpStore((state) => state.company.fiscalYearId);
   const activeWorkflow = useErpStore((state) => state.ui.activeWorkflow);
   const { data, error, isLoading, refetch } = useAccountingDashboard(tenantId, fiscalYearId);
+  const [ledgerAccountId, setLedgerAccountId] = useState('');
+  const ledgerAccountOptions =
+    data?.accounts.filter((account) => account.active).map((account) => ({ value: account.id, label: `${account.code} - ${account.name}` })) ?? [];
+  const defaultLedgerAccountId = ledgerAccountOptions[0]?.value ?? '';
+  const ledgerQuery = useQuery({
+    queryKey: ['general-ledger', tenantId, fiscalYearId, ledgerAccountId],
+    enabled: Boolean(tenantId && fiscalYearId && ledgerAccountId),
+    queryFn: () =>
+      erpFetch<GeneralLedgerLine[]>(
+        `/api/accounting/general-ledger?tenantId=${encodeURIComponent(tenantId)}&fiscalYearId=${encodeURIComponent(
+          fiscalYearId,
+        )}&accountId=${encodeURIComponent(ledgerAccountId)}`,
+      ),
+  });
+
+  useEffect(() => {
+    if (defaultLedgerAccountId && !ledgerAccountId) setLedgerAccountId(defaultLedgerAccountId);
+  }, [defaultLedgerAccountId, ledgerAccountId]);
+
   const postMutation = useMutation({
     mutationFn: ({ path, body }: { path: string; body: unknown }) =>
       erpFetch(path, { method: 'POST', body: JSON.stringify(body) }),
     onSuccess: async () => {
       notifications.show({ color: 'teal', title: 'Posted', message: 'Voucher posted successfully' });
       await refetch();
+      if (ledgerAccountId) await ledgerQuery.refetch();
     },
     onError: (postError) => {
       const statusPrefix = postError instanceof ApiError ? `HTTP ${postError.status}: ` : '';
@@ -844,7 +877,17 @@ export function AccountingDashboard() {
             <Title order={3}>Accounting Reports</Title>
             <Text size="sm" c="dimmed">AG Grid reports backed by live API data.</Text>
           </div>
-          {isLoading ? <Loader size="sm" /> : null}
+          <Group>
+            <Select
+              searchable
+              clearable={false}
+              label="Ledger account"
+              data={ledgerAccountOptions}
+              value={ledgerAccountId || defaultLedgerAccountId || null}
+              onChange={(value) => setLedgerAccountId(value ?? '')}
+            />
+            {isLoading || ledgerQuery.isLoading ? <Loader size="sm" /> : null}
+          </Group>
         </Group>
 
         <Tabs defaultValue="sales">
@@ -855,6 +898,7 @@ export function AccountingDashboard() {
             <Tabs.Tab value="receipts">Receipts</Tabs.Tab>
             <Tabs.Tab value="payments">Payments</Tabs.Tab>
             <Tabs.Tab value="cash-book">Cash Book</Tabs.Tab>
+            <Tabs.Tab value="general-ledger">General Ledger</Tabs.Tab>
             <Tabs.Tab value="trial">Trial Balance</Tabs.Tab>
             <Tabs.Tab value="profit-loss">Profit & Loss</Tabs.Tab>
             <Tabs.Tab value="balance-sheet">Balance Sheet</Tabs.Tab>
@@ -879,6 +923,9 @@ export function AccountingDashboard() {
           </Tabs.Panel>
           <Tabs.Panel value="cash-book" pt="md">
             <AgGridTable rows={data?.cashBook ?? []} columns={cashBookColumns} />
+          </Tabs.Panel>
+          <Tabs.Panel value="general-ledger" pt="md">
+            <AgGridTable rows={ledgerQuery.data ?? []} columns={ledgerColumns} />
           </Tabs.Panel>
           <Tabs.Panel value="trial" pt="md">
             <AgGridTable rows={data?.trialBalance ?? []} columns={trialColumns} />
