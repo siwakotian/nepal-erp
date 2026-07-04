@@ -7,7 +7,7 @@ import type { ColDef, ICellRendererParams } from 'ag-grid-community';
 import { useEffect, useMemo, useState } from 'react';
 import { useHotkeys } from 'react-hotkeys-hook';
 import { AgGridTable } from '../../components/tables/ag-grid-table';
-import { ChartAccount, InventoryItem, PosTerminal, SalesInvoice, WarehouseStockRow } from '../../lib/api';
+import { ChartAccount, InventoryItem, Party, PosTerminal, SalesInvoice, WarehouseStockRow } from '../../lib/api';
 import { ApiError, erpFetch } from '../../services/api-client';
 import { useErpStore } from '../../stores/use-erp-store';
 import { useAccountingDashboard } from '../accounting/use-accounting-dashboard';
@@ -168,6 +168,9 @@ export function PosScreen() {
   const [showInStockOnly, setShowInStockOnly] = useState(true);
   const [showLowStockOnly, setShowLowStockOnly] = useState(false);
   const [preferencesLoaded, setPreferencesLoaded] = useState(false);
+  const [newCustomerName, setNewCustomerName] = useState('');
+  const [newCustomerPhone, setNewCustomerPhone] = useState('');
+  const [newCustomerPan, setNewCustomerPan] = useState('');
   const activeItems = useMemo(() => inventory?.items.filter((item) => item.active) ?? [], [inventory?.items]);
   const activeWarehouses = useMemo(() => inventory?.warehouses.filter((warehouse) => warehouse.active) ?? [], [inventory?.warehouses]);
   const customers = accounting?.customers ?? [];
@@ -276,6 +279,45 @@ export function PosScreen() {
     setShowLowStockOnly(false);
     clearCart();
     notifications.show({ color: 'teal', title: 'Counter setup reset', message: 'POS preferences were restored to defaults.' });
+  };
+  const customerMutation = useMutation({
+    mutationFn: () =>
+      erpFetch<Party>('/api/accounting/customers', {
+        method: 'POST',
+        body: JSON.stringify({
+          tenantId,
+          name: newCustomerName.trim(),
+          phone: newCustomerPhone.trim() || undefined,
+          panVatNo: newCustomerPan.trim() || undefined,
+        }),
+      }),
+    onSuccess: async (customer) => {
+      notifications.show({ color: 'teal', title: 'Customer created', message: customer.name });
+      setCustomerId(customer.id);
+      setNewCustomerName('');
+      setNewCustomerPhone('');
+      setNewCustomerPan('');
+      await refetchAccounting();
+    },
+    onError: (customerError) => {
+      const statusPrefix = customerError instanceof ApiError ? `HTTP ${customerError.status}: ` : '';
+      notifications.show({
+        color: 'red',
+        title: 'Unable to create customer',
+        message: customerError instanceof Error ? `${statusPrefix}${customerError.message}` : 'Customer creation failed',
+      });
+    },
+  });
+  const createPosCustomer = () => {
+    if (!tenantId) {
+      notifications.show({ color: 'yellow', title: 'Company required', message: 'Select a company before creating customer.' });
+      return;
+    }
+    if (!newCustomerName.trim()) {
+      notifications.show({ color: 'yellow', title: 'Customer name required', message: 'Enter the customer name.' });
+      return;
+    }
+    customerMutation.mutate();
   };
   const saleMutation = useMutation({
     mutationFn: async () => {
@@ -889,6 +931,29 @@ export function PosScreen() {
               />
               <NumberInput label="Qty" min={1} value={quantity} onChange={(value) => setQuantity(Number(value) || 1)} />
               <Button mt={24} onClick={() => addItem()}>Add Item</Button>
+            </Group>
+            <Group mb="md" grow align="end">
+              <TextInput
+                label="Quick customer"
+                placeholder="Customer name"
+                value={newCustomerName}
+                onChange={(event) => setNewCustomerName(event.currentTarget.value)}
+              />
+              <TextInput
+                label="Phone"
+                placeholder="Optional"
+                value={newCustomerPhone}
+                onChange={(event) => setNewCustomerPhone(event.currentTarget.value)}
+              />
+              <TextInput
+                label="PAN / VAT"
+                placeholder="Optional"
+                value={newCustomerPan}
+                onChange={(event) => setNewCustomerPan(event.currentTarget.value)}
+              />
+              <Button loading={customerMutation.isPending} onClick={createPosCustomer}>
+                Add Customer
+              </Button>
             </Group>
             {selectedItem ? (
               <Alert color={selectedItemAvailableStock > 0 ? 'teal' : 'yellow'} mb="md">
