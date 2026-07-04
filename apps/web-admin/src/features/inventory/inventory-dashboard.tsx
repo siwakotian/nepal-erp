@@ -25,6 +25,22 @@ const stockAdjustmentSchema = z.object({
 
 type StockAdjustmentFormValue = z.infer<typeof stockAdjustmentSchema>;
 
+const stockTransferSchema = z
+  .object({
+    itemId: z.string().min(1, 'Item is required'),
+    fromWarehouseId: z.string().min(1, 'From warehouse is required'),
+    toWarehouseId: z.string().min(1, 'To warehouse is required'),
+    quantity: z.coerce.number().min(0.001, 'Quantity must be greater than zero'),
+    dateAd: z.string().min(1, 'Date is required'),
+    reference: z.string().optional(),
+  })
+  .refine((values) => values.fromWarehouseId !== values.toWarehouseId, {
+    path: ['toWarehouseId'],
+    message: 'Transfer warehouses must be different',
+  });
+
+type StockTransferFormValue = z.infer<typeof stockTransferSchema>;
+
 const money = (value: string | number) =>
   Number(value).toLocaleString('en-NP', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -129,6 +145,69 @@ function StockAdjustmentFields({ items, warehouses }: { items: InventoryItem[]; 
   );
 }
 
+function StockTransferFields({ items, warehouses }: { items: InventoryItem[]; warehouses: Warehouse[] }) {
+  const { register, setValue, watch } = useFormContext<StockTransferFormValue>();
+  const calendarMode = useErpStore((state) => state.company.calendarMode);
+  const activeItems = items.filter((item) => item.active);
+  const activeWarehouses = warehouses.filter((warehouse) => warehouse.active);
+  const itemId = watch('itemId');
+  const fromWarehouseId = watch('fromWarehouseId');
+  const toWarehouseId = watch('toWarehouseId');
+  const quantity = watch('quantity');
+  const dateAd = watch('dateAd');
+  const defaultItemId = activeItems[0]?.id ?? '';
+  const defaultFromWarehouseId = activeWarehouses[0]?.id ?? '';
+  const defaultToWarehouseId = activeWarehouses.find((warehouse) => warehouse.id !== defaultFromWarehouseId)?.id ?? '';
+
+  useEffect(() => {
+    if (defaultItemId && !itemId) setValue('itemId', defaultItemId, { shouldValidate: true });
+    if (defaultFromWarehouseId && !fromWarehouseId) setValue('fromWarehouseId', defaultFromWarehouseId, { shouldValidate: true });
+    if (defaultToWarehouseId && !toWarehouseId) setValue('toWarehouseId', defaultToWarehouseId, { shouldValidate: true });
+    if (!dateAd) setValue('dateAd', todayAd(), { shouldValidate: true });
+  }, [dateAd, defaultFromWarehouseId, defaultItemId, defaultToWarehouseId, fromWarehouseId, itemId, setValue, toWarehouseId]);
+
+  return (
+    <Grid>
+      <Grid.Col span={{ base: 12, sm: 3 }}>
+        <Select
+          searchable
+          label="Item"
+          data={activeItems.map((item) => ({ value: item.id, label: `${item.sku} - ${item.name}` }))}
+          value={itemId || defaultItemId || null}
+          onChange={(value) => setValue('itemId', value ?? '', { shouldValidate: true })}
+        />
+      </Grid.Col>
+      <Grid.Col span={{ base: 12, sm: 3 }}>
+        <Select
+          searchable
+          label="From warehouse"
+          data={activeWarehouses.map((warehouse) => ({ value: warehouse.id, label: `${warehouse.code} - ${warehouse.name}` }))}
+          value={fromWarehouseId || defaultFromWarehouseId || null}
+          onChange={(value) => setValue('fromWarehouseId', value ?? '', { shouldValidate: true })}
+        />
+      </Grid.Col>
+      <Grid.Col span={{ base: 12, sm: 3 }}>
+        <Select
+          searchable
+          label="To warehouse"
+          data={activeWarehouses.map((warehouse) => ({ value: warehouse.id, label: `${warehouse.code} - ${warehouse.name}` }))}
+          value={toWarehouseId || defaultToWarehouseId || null}
+          onChange={(value) => setValue('toWarehouseId', value ?? '', { shouldValidate: true })}
+        />
+      </Grid.Col>
+      <Grid.Col span={{ base: 12, sm: 3 }}>
+        <BsAdDatePicker label="Transfer date" value={dateAd} bsValue="2083-04-01" mode={calendarMode} onChange={(next) => setValue('dateAd', next)} />
+      </Grid.Col>
+      <Grid.Col span={{ base: 12, sm: 3 }}>
+        <NumberInput label="Quantity" min={0.001} value={quantity} onChange={(value) => setValue('quantity', Number(value) || 0, { shouldValidate: true })} />
+      </Grid.Col>
+      <Grid.Col span={{ base: 12, sm: 9 }}>
+        <TextInput label="Reference" {...register('reference')} />
+      </Grid.Col>
+    </Grid>
+  );
+}
+
 export function InventoryDashboard() {
   const tenantId = useErpStore((state) => state.company.tenantId);
   const setActiveWorkflow = useErpStore((state) => state.setActiveWorkflow);
@@ -163,6 +242,32 @@ export function InventoryDashboard() {
     }
     adjustmentMutation.mutate(values);
   };
+  const transferMutation = useMutation({
+    mutationFn: (values: StockTransferFormValue) =>
+      erpFetch('/api/inventory/stock-transfers', {
+        method: 'POST',
+        body: JSON.stringify({ ...values, tenantId }),
+      }),
+    onSuccess: async () => {
+      notifications.show({ color: 'teal', title: 'Stock transferred', message: 'Inventory reports refreshed' });
+      await refetch();
+    },
+    onError: (transferError) => {
+      const statusPrefix = transferError instanceof ApiError ? `HTTP ${transferError.status}: ` : '';
+      notifications.show({
+        color: 'red',
+        title: 'Unable to transfer stock',
+        message: transferError instanceof Error ? `${statusPrefix}${transferError.message}` : 'Stock transfer failed',
+      });
+    },
+  });
+  const onTransferSubmit: SubmitHandler<StockTransferFormValue> = (values) => {
+    if (!tenantId) {
+      notifications.show({ color: 'yellow', title: 'Company required', message: 'Select a company before transferring stock.' });
+      return;
+    }
+    transferMutation.mutate(values);
+  };
 
   return (
     <Stack id="inventory" gap="md">
@@ -175,11 +280,20 @@ export function InventoryDashboard() {
           <Button
             variant="light"
             onClick={() => {
-              setActiveWorkflow('inventory');
+              setActiveWorkflow('inventory-adjustment');
               document.getElementById('stock-adjustment-workflow')?.scrollIntoView({ behavior: 'smooth' });
             }}
           >
             Stock Adjustment
+          </Button>
+          <Button
+            variant="light"
+            onClick={() => {
+              setActiveWorkflow('inventory-transfer');
+              document.getElementById('stock-transfer-workflow')?.scrollIntoView({ behavior: 'smooth' });
+            }}
+          >
+            Stock Transfer
           </Button>
           <Button onClick={() => refetch()}>Refresh</Button>
         </Group>
@@ -219,10 +333,30 @@ export function InventoryDashboard() {
           }}
           submitLabel={adjustmentMutation.isPending ? 'Adjusting...' : 'Post Stock Adjustment'}
           isSubmitting={adjustmentMutation.isPending}
-          workflowId="inventory"
+          workflowId="inventory-adjustment"
           onSubmit={onAdjustmentSubmit}
         >
           <StockAdjustmentFields items={data?.items ?? []} warehouses={data?.warehouses ?? []} />
+        </FormShell>
+      </div>
+
+      <div id="stock-transfer-workflow">
+        <FormShell
+          schema={stockTransferSchema}
+          defaultValues={{
+            itemId: '',
+            fromWarehouseId: '',
+            toWarehouseId: '',
+            quantity: 1,
+            dateAd: todayAd(),
+            reference: '',
+          }}
+          submitLabel={transferMutation.isPending ? 'Transferring...' : 'Post Stock Transfer'}
+          isSubmitting={transferMutation.isPending}
+          workflowId="inventory-transfer"
+          onSubmit={onTransferSubmit}
+        >
+          <StockTransferFields items={data?.items ?? []} warehouses={data?.warehouses ?? []} />
         </FormShell>
       </div>
 
