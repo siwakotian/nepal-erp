@@ -156,6 +156,24 @@ export function PosScreen() {
   const receiptAmount = Math.min(Math.max(Number(paidAmount) || 0, 0), grandTotal);
   const changeDue = Math.max((Number(paidAmount) || 0) - grandTotal, 0);
   const balanceDue = Math.max(grandTotal - (Number(paidAmount) || 0), 0);
+  const currentDateAd = todayAd();
+  const todayPosInvoices = useMemo(
+    () =>
+      accounting?.salesInvoices.filter(
+        (invoice) => invoice.invoiceNo.startsWith('POS-') && String(invoice.dateAd).slice(0, 10) === currentDateAd,
+      ) ?? [],
+    [accounting?.salesInvoices, currentDateAd],
+  );
+  const todayPosReceipts = useMemo(
+    () =>
+      accounting?.receipts.filter(
+        (receipt) => receipt.voucherNo.startsWith('POS-RCPT-') && String(receipt.dateAd).slice(0, 10) === currentDateAd,
+      ) ?? [],
+    [accounting?.receipts, currentDateAd],
+  );
+  const todaySalesTotal = todayPosInvoices.reduce((sum, invoice) => sum + Number(invoice.total), 0);
+  const todayReceiptTotal = todayPosReceipts.reduce((sum, receipt) => sum + Number(receipt.amount), 0);
+  const todayCreditTotal = Math.max(todaySalesTotal - todayReceiptTotal, 0);
   const activeTerminals = terminals?.filter((terminal) => terminal.active).length ?? 0;
   const updateCartQuantity = (itemIdToUpdate: string, nextQuantity: number) => {
     setCartRows((rows) =>
@@ -180,7 +198,7 @@ export function PosScreen() {
           fiscalYearId,
           customerId: customerId || defaultCustomerId,
           invoiceNo: posInvoiceNo,
-          dateAd: todayAd(),
+          dateAd: currentDateAd,
           warehouseId: warehouseId || defaultWarehouseId,
           receivableAccountId,
           salesAccountId,
@@ -201,7 +219,7 @@ export function PosScreen() {
             tenantId,
             fiscalYearId,
             voucherNo: posReceiptNo,
-            dateAd: todayAd(),
+            dateAd: currentDateAd,
             amount: receiptAmount,
             cashAccountId: cashAccountId || defaultCashAccountId,
             receivableAccountId,
@@ -216,7 +234,7 @@ export function PosScreen() {
       setLastReceipt({
         invoiceNo: posInvoiceNo,
         receiptNo: receiptPosted ? posReceiptNo : undefined,
-        dateAd: todayAd(),
+        dateAd: currentDateAd,
         customerName: selectedCustomerName,
         terminalId: terminalId.trim() || 'WEB-POS-01',
         lines: cartRows,
@@ -655,6 +673,33 @@ export function PosScreen() {
                   <Text size="sm" fw={700} c={balanceDue > 0 ? 'red' : 'teal'}>NPR {money(balanceDue)}</Text>
                 </Group>
               </Stack>
+            </Card>
+            <Card withBorder radius="md">
+              <Group justify="space-between" mb="xs">
+                <div>
+                  <Text fw={700}>Today POS</Text>
+                  <Text size="sm" c="dimmed">{currentDateAd}</Text>
+                </div>
+                <Badge variant="light">{todayPosInvoices.length} Bill{todayPosInvoices.length === 1 ? '' : 's'}</Badge>
+              </Group>
+              <Group justify="space-between">
+                <Text size="sm" c="dimmed">Sales</Text>
+                <Text size="sm" fw={700}>NPR {money(todaySalesTotal)}</Text>
+              </Group>
+              <Group justify="space-between">
+                <Text size="sm" c="dimmed">Receipts</Text>
+                <Text size="sm" fw={700}>NPR {money(todayReceiptTotal)}</Text>
+              </Group>
+              <Group justify="space-between">
+                <Text size="sm" c="dimmed">Credit</Text>
+                <Text size="sm" fw={700} c={todayCreditTotal > 0 ? 'red' : 'teal'}>
+                  NPR {money(todayCreditTotal)}
+                </Text>
+              </Group>
+              <Group justify="space-between">
+                <Text size="sm" c="dimmed">Held carts</Text>
+                <Text size="sm" fw={700}>{heldCarts.length}</Text>
+              </Group>
             </Card>
             <Card withBorder radius="md">
               <Stack>
