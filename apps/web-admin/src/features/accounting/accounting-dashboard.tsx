@@ -121,6 +121,21 @@ const findAccountId = (
   accounts[fallbackIndex]?.id ??
   '';
 
+const todayAd = () => {
+  const now = new Date();
+  const local = new Date(now.getTime() - now.getTimezoneOffset() * 60_000);
+  return local.toISOString().slice(0, 10);
+};
+
+const nextDocumentNumber = (prefix: string, existingNumbers: string[]) => {
+  const max = existingNumbers.reduce((highest, value) => {
+    if (!value.startsWith(prefix)) return highest;
+    const sequence = Number(value.slice(prefix.length).replace(/\D/g, ''));
+    return Number.isFinite(sequence) ? Math.max(highest, sequence) : highest;
+  }, 0);
+  return `${prefix}${String(max + 1).padStart(4, '0')}`;
+};
+
 const salesColumns: ColDef<SalesInvoice>[] = [
   { field: 'invoiceNo', headerName: 'Invoice No.' },
   { headerName: 'Customer', valueGetter: ({ data }) => data?.customer?.name ?? '-' },
@@ -177,6 +192,7 @@ function InvoiceFields() {
   const { data } = useAccountingDashboard(tenantId, useErpStore.getState().company.fiscalYearId);
   const dateAd = watch('dateAd');
   const kind = watch('kind');
+  const invoiceNo = watch('invoiceNo');
   const activeAccounts = data?.accounts.filter((account) => account.active) ?? [];
   const assetAccounts = activeAccounts.filter((account) => account.type === 'ASSET');
   const liabilityAccounts = activeAccounts.filter((account) => account.type === 'LIABILITY');
@@ -207,6 +223,14 @@ function InvoiceFields() {
   const defaultPurchaseAccountId = findAccountId(expenseAccounts, ['purchase', 'cost']);
   const defaultVatReceivableAccountId = findAccountId(assetAccounts, ['vat', 'tax'], 1);
   const selectedItem = activeItems.find((item) => item.id === (itemId || defaultItemId));
+  const invoicePrefix = kind === 'purchase' ? 'P-' : 'S-';
+  const otherInvoicePrefix = kind === 'purchase' ? 'S-' : 'P-';
+  const defaultInvoiceNo = nextDocumentNumber(
+    invoicePrefix,
+    kind === 'purchase'
+      ? data?.purchaseInvoices.map((invoice) => invoice.invoiceNo) ?? []
+      : data?.salesInvoices.map((invoice) => invoice.invoiceNo) ?? [],
+  );
   const hasPartyId = parties.some((party) => party.id === partyId);
   const hasItemId = activeItems.some((item) => item.id === itemId);
   const hasWarehouseId = activeWarehouses.some((warehouse) => warehouse.id === warehouseId);
@@ -218,6 +242,10 @@ function InvoiceFields() {
   const hasVatReceivableAccountId = assetAccounts.some((account) => account.id === vatReceivableAccountId);
 
   useEffect(() => {
+    if (!dateAd) setValue('dateAd', todayAd(), { shouldValidate: true });
+    if (!invoiceNo || invoiceNo.startsWith(otherInvoicePrefix)) {
+      setValue('invoiceNo', defaultInvoiceNo, { shouldValidate: true });
+    }
     if (defaultPartyId && !hasPartyId) setValue('partyId', defaultPartyId, { shouldValidate: true });
     if (defaultItemId && !hasItemId) setValue('itemId', defaultItemId, { shouldValidate: true });
     if (defaultWarehouseId && !hasWarehouseId) setValue('warehouseId', defaultWarehouseId, { shouldValidate: true });
@@ -236,6 +264,7 @@ function InvoiceFields() {
     if (defaultVatPayableAccountId && !hasVatPayableAccountId) setValue('vatPayableAccountId', defaultVatPayableAccountId, { shouldValidate: true });
   }, [
     defaultItemId,
+    defaultInvoiceNo,
     defaultPartyId,
     defaultPayableAccountId,
     defaultPurchaseAccountId,
@@ -253,7 +282,10 @@ function InvoiceFields() {
     hasVatPayableAccountId,
     hasVatReceivableAccountId,
     hasWarehouseId,
+    invoiceNo,
     kind,
+    dateAd,
+    otherInvoicePrefix,
     setValue,
   ]);
 
@@ -373,6 +405,7 @@ function SettlementFields() {
   const activeWorkflow = useErpStore((state) => state.ui.activeWorkflow);
   const dateAd = watch('dateAd');
   const kind = watch('kind') ?? (activeWorkflow === 'payment' ? 'payment' : 'receipt');
+  const voucherNo = watch('voucherNo');
   const activeAccounts = data?.accounts.filter((account) => account.active) ?? [];
   const assetAccounts = activeAccounts.filter((account) => account.type === 'ASSET');
   const liabilityAccounts = activeAccounts.filter((account) => account.type === 'LIABILITY');
@@ -384,14 +417,36 @@ function SettlementFields() {
     kind === 'payment'
       ? findAccountId(liabilityAccounts, ['payable', 'vendor', 'creditor'])
       : findAccountId(assetAccounts, ['receivable', 'customer', 'debtor'], 1);
+  const voucherPrefix = kind === 'payment' ? 'PAY-' : 'R-';
+  const otherVoucherPrefix = kind === 'payment' ? 'R-' : 'PAY-';
+  const existingVoucherNos =
+    kind === 'payment'
+      ? (data?.payments ?? []).map((payment) => payment.voucherNo)
+      : (data?.receipts ?? []).map((receipt) => receipt.voucherNo);
+  const defaultVoucherNo = nextDocumentNumber(voucherPrefix, existingVoucherNos);
   const hasCashAccount = assetAccounts.some((account) => account.id === cashAccount);
   const hasPartyAccount = (kind === 'payment' ? liabilityAccounts : assetAccounts).some((account) => account.id === partyAccount);
 
   useEffect(() => {
     setValue('kind', kind, { shouldValidate: true });
+    if (!dateAd) setValue('dateAd', todayAd(), { shouldValidate: true });
+    if (!voucherNo || voucherNo.startsWith(otherVoucherPrefix)) {
+      setValue('voucherNo', defaultVoucherNo, { shouldValidate: true });
+    }
     if (defaultCashAccount && !hasCashAccount) setValue('cashAccount', defaultCashAccount, { shouldValidate: true });
     if (defaultPartyAccount && !hasPartyAccount) setValue('partyAccount', defaultPartyAccount, { shouldValidate: true });
-  }, [defaultCashAccount, defaultPartyAccount, hasCashAccount, hasPartyAccount, kind, setValue]);
+  }, [
+    dateAd,
+    defaultCashAccount,
+    defaultPartyAccount,
+    defaultVoucherNo,
+    hasCashAccount,
+    hasPartyAccount,
+    kind,
+    otherVoucherPrefix,
+    setValue,
+    voucherNo,
+  ]);
 
   return (
     <Grid>
@@ -447,6 +502,7 @@ function JournalFields() {
   const tenantId = useErpStore((state) => state.company.tenantId);
   const { data } = useAccountingDashboard(tenantId, useErpStore.getState().company.fiscalYearId);
   const dateAd = watch('dateAd');
+  const voucherNo = watch('voucherNo');
   const activeAccounts = data?.accounts.filter((account) => account.active) ?? [];
   const accountOptions = activeAccounts.map((account) => ({ value: account.id, label: `${account.code} - ${account.name}` }));
   const debitAccount = watch('debitAccount');
@@ -454,11 +510,14 @@ function JournalFields() {
   const amount = watch('amount');
   const defaultDebitAccount = activeAccounts[0]?.id ?? '';
   const defaultCreditAccount = activeAccounts.find((account) => account.id !== defaultDebitAccount)?.id ?? '';
+  const defaultVoucherNo = nextDocumentNumber('JV-', data?.journals.map((journal) => journal.voucherNo) ?? []);
 
   useEffect(() => {
+    if (!dateAd) setValue('dateAd', todayAd(), { shouldValidate: true });
+    if (!voucherNo) setValue('voucherNo', defaultVoucherNo, { shouldValidate: true });
     if (defaultDebitAccount && !debitAccount) setValue('debitAccount', defaultDebitAccount, { shouldValidate: true });
     if (defaultCreditAccount && !creditAccount) setValue('creditAccount', defaultCreditAccount, { shouldValidate: true });
-  }, [creditAccount, debitAccount, defaultCreditAccount, defaultDebitAccount, setValue]);
+  }, [creditAccount, dateAd, debitAccount, defaultCreditAccount, defaultDebitAccount, defaultVoucherNo, setValue, voucherNo]);
 
   return (
     <Grid>
@@ -659,7 +718,7 @@ export function AccountingDashboard() {
           defaultValues={{
             invoiceNo: '',
             kind: activeWorkflow === 'purchase' ? 'purchase' : 'sales',
-            dateAd: '2026-07-17',
+            dateAd: todayAd(),
             partyId: '',
             itemId: '',
             warehouseId: '',
@@ -694,7 +753,7 @@ export function AccountingDashboard() {
           defaultValues={{
             kind: activeWorkflow === 'payment' ? 'payment' : 'receipt',
             voucherNo: '',
-            dateAd: '2026-07-17',
+            dateAd: todayAd(),
             cashAccount: '',
             partyAccount: '',
             amount: 0,
@@ -715,7 +774,7 @@ export function AccountingDashboard() {
           schema={journalSchema}
           defaultValues={{
             voucherNo: '',
-            dateAd: '2026-07-17',
+            dateAd: todayAd(),
             debitAccount: '',
             creditAccount: '',
             amount: 0,

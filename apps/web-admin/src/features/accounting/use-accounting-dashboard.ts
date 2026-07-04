@@ -8,6 +8,7 @@ import {
   Party,
   PurchaseInvoice,
   SalesInvoice,
+  SettlementVoucher,
   TrialBalanceRow,
   VatBookRow,
   Warehouse,
@@ -23,6 +24,8 @@ export interface AccountingDashboardData {
   journals: JournalRegisterEntry[];
   salesInvoices: SalesInvoice[];
   purchaseInvoices: PurchaseInvoice[];
+  receipts: SettlementVoucher[];
+  payments: SettlementVoucher[];
   salesVatBook: VatBookRow[];
   purchaseVatBook: VatBookRow[];
   trialBalance: TrialBalanceRow[];
@@ -50,6 +53,8 @@ export function useAccountingDashboard(tenantId: string, fiscalYearId: string) {
         journals,
         salesInvoices,
         purchaseInvoices,
+        receipts,
+        payments,
         salesVatBook,
         purchaseVatBook,
         trialBalance,
@@ -65,6 +70,8 @@ export function useAccountingDashboard(tenantId: string, fiscalYearId: string) {
           ),
           erpFetch<SalesInvoice[]>(`/api/accounting/sales-invoices?${tenantQuery(tenantId)}`),
           erpFetch<PurchaseInvoice[]>(`/api/accounting/purchase-invoices?${tenantQuery(tenantId)}`),
+          erpFetch<SettlementVoucher[]>(`/api/accounting/receipts?${tenantQuery(tenantId)}`),
+          erpFetch<SettlementVoucher[]>(`/api/accounting/payments?${tenantQuery(tenantId)}`),
           erpFetch<VatBookRow[]>(`/api/accounting/vat-book/sales?${tenantQuery(tenantId)}`),
           erpFetch<VatBookRow[]>(`/api/accounting/vat-book/purchases?${tenantQuery(tenantId)}`),
           fiscalYearId
@@ -81,6 +88,8 @@ export function useAccountingDashboard(tenantId: string, fiscalYearId: string) {
         journals,
         salesInvoices,
         purchaseInvoices,
+        receipts,
+        payments,
         salesVatBook,
         purchaseVatBook,
         trialBalance,
