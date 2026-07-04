@@ -182,6 +182,10 @@ export function PosScreen() {
     const label = `${account.code} ${account.name}`.toLowerCase();
     return ['cash', 'bank', 'wallet'].some((term) => label.includes(term));
   });
+  const customerOptions = customers.map((customer) => ({
+    value: customer.id,
+    label: [customer.name, customer.phone, customer.panVatNo].filter(Boolean).join(' - '),
+  }));
   const defaultCustomerId = customers[0]?.id ?? '';
   const selectedCustomerName = customers.find((customer) => customer.id === (customerId || defaultCustomerId))?.name ?? 'Walk-in Customer';
   const defaultWarehouseId = activeWarehouses[0]?.id ?? '';
@@ -318,6 +322,23 @@ export function PosScreen() {
       return;
     }
     customerMutation.mutate();
+  };
+  const handleQuickCustomerKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      createPosCustomer();
+    }
+  };
+  const selectExistingCustomerByPhone = (phone: string) => {
+    const normalizedPhone = phone.replace(/\D/g, '');
+    if (normalizedPhone.length < 5) return;
+    const existingCustomer = customers.find((customer) => (customer.phone ?? '').replace(/\D/g, '') === normalizedPhone);
+    if (!existingCustomer) return;
+    if (existingCustomer.id === customerId) return;
+    setCustomerId(existingCustomer.id);
+    setNewCustomerName('');
+    setNewCustomerPan('');
+    notifications.show({ color: 'teal', title: 'Customer selected', message: existingCustomer.name });
   };
   const saleMutation = useMutation({
     mutationFn: async () => {
@@ -901,7 +922,7 @@ export function PosScreen() {
               <Select
                 searchable
                 label="Customer"
-                data={customers.map((customer) => ({ value: customer.id, label: customer.name }))}
+                data={customerOptions}
                 value={customerId || defaultCustomerId || null}
                 onChange={(value) => setCustomerId(value ?? '')}
               />
@@ -938,18 +959,25 @@ export function PosScreen() {
                 placeholder="Customer name"
                 value={newCustomerName}
                 onChange={(event) => setNewCustomerName(event.currentTarget.value)}
+                onKeyDown={handleQuickCustomerKeyDown}
               />
               <TextInput
                 label="Phone"
                 placeholder="Optional"
                 value={newCustomerPhone}
-                onChange={(event) => setNewCustomerPhone(event.currentTarget.value)}
+                onBlur={() => selectExistingCustomerByPhone(newCustomerPhone)}
+                onChange={(event) => {
+                  setNewCustomerPhone(event.currentTarget.value);
+                  selectExistingCustomerByPhone(event.currentTarget.value);
+                }}
+                onKeyDown={handleQuickCustomerKeyDown}
               />
               <TextInput
                 label="PAN / VAT"
                 placeholder="Optional"
                 value={newCustomerPan}
                 onChange={(event) => setNewCustomerPan(event.currentTarget.value)}
+                onKeyDown={handleQuickCustomerKeyDown}
               />
               <Button loading={customerMutation.isPending} onClick={createPosCustomer}>
                 Add Customer
