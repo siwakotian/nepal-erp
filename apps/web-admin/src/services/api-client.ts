@@ -1,7 +1,7 @@
 'use client';
 
 import { QueryClient } from '@tanstack/react-query';
-import { apiBaseUrl, LoginResponse } from '../lib/api';
+import { apiBaseUrl, type LoginResponse } from '../lib/api';
 import { isAuthExpired, useErpStore } from '../stores/use-erp-store';
 
 export const queryClient = new QueryClient({
@@ -21,6 +21,36 @@ export const queryClient = new QueryClient({
 });
 
 let refreshPromise: Promise<string | undefined> | null = null;
+
+type ApiErrorBody = {
+  message?: string | string[];
+  error?: string;
+  statusCode?: number;
+};
+
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    public readonly status: number,
+    public readonly body?: ApiErrorBody,
+  ) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
+function messageFromBody(body: ApiErrorBody, fallback: string) {
+  if (Array.isArray(body.message)) return body.message.join('. ');
+  if (typeof body.message === 'string') return body.message;
+  if (typeof body.error === 'string') return body.error;
+  return fallback;
+}
+
+async function readJsonBody(response: Response) {
+  const contentType = response.headers.get('content-type') ?? '';
+  if (!contentType.includes('application/json')) return undefined;
+  return response.json().catch(() => undefined) as Promise<ApiErrorBody | undefined>;
+}
 
 function tokenExpiresAt(token: string) {
   const [, payload] = token.split('.');
@@ -102,13 +132,15 @@ export async function erpFetch<T>(path: string, init?: RequestInit): Promise<T> 
 
   if (response.status === 401) {
     logoutExpired();
-    throw new Error('Session expired. Please sign in again.');
+    throw new ApiError('Session expired. Please sign in again.', response.status);
   }
 
   if (!response.ok) {
-    const body = await response.json().catch(() => ({ message: response.statusText }));
-    throw new Error(Array.isArray(body.message) ? body.message.join(', ') : body.message);
+    const body = await readJsonBody(response);
+    throw new ApiError(messageFromBody(body ?? {}, response.statusText), response.status, body);
   }
+
+  if (response.status === 204) return undefined as T;
 
   return response.json() as Promise<T>;
 }

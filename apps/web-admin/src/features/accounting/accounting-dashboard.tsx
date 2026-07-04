@@ -32,7 +32,7 @@ import {
   TrialBalanceRow,
   VatBookRow,
 } from '../../lib/api';
-import { erpFetch } from '../../services/api-client';
+import { ApiError, erpFetch } from '../../services/api-client';
 import { useErpStore } from '../../stores/use-erp-store';
 import { useAccountingDashboard } from './use-accounting-dashboard';
 
@@ -510,10 +510,11 @@ export function AccountingDashboard() {
       await refetch();
     },
     onError: (postError) => {
+      const statusPrefix = postError instanceof ApiError ? `HTTP ${postError.status}: ` : '';
       notifications.show({
         color: 'red',
         title: 'Unable to post',
-        message: postError instanceof Error ? postError.message : 'Posting failed',
+        message: postError instanceof Error ? `${statusPrefix}${postError.message}` : 'Posting failed',
       });
     },
   });
