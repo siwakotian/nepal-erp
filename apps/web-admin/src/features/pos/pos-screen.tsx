@@ -142,7 +142,7 @@ export function PosScreen() {
   const tenantId = useErpStore((state) => state.company.tenantId);
   const fiscalYearId = useErpStore((state) => state.company.fiscalYearId);
   const { data: terminals, error, isLoading, refetch } = usePosDashboard(tenantId);
-  const { data: inventory, isLoading: inventoryLoading } = useInventoryDashboard(tenantId);
+  const { data: inventory, isLoading: inventoryLoading, refetch: refetchInventory } = useInventoryDashboard(tenantId);
   const { data: accounting, refetch: refetchAccounting } = useAccountingDashboard(tenantId, fiscalYearId);
   const registerTerminal = useRegisterPosTerminal(tenantId);
   const terminalStatusMutation = useSetPosTerminalStatus(tenantId);
@@ -171,6 +171,11 @@ export function PosScreen() {
   const [newCustomerName, setNewCustomerName] = useState('');
   const [newCustomerPhone, setNewCustomerPhone] = useState('');
   const [newCustomerPan, setNewCustomerPan] = useState('');
+  const [newItemSku, setNewItemSku] = useState('');
+  const [newItemName, setNewItemName] = useState('');
+  const [newItemUnit, setNewItemUnit] = useState('PCS');
+  const [newItemSaleRate, setNewItemSaleRate] = useState(0);
+  const [newItemVatRate, setNewItemVatRate] = useState(13);
   const activeItems = useMemo(() => inventory?.items.filter((item) => item.active) ?? [], [inventory?.items]);
   const activeWarehouses = useMemo(() => inventory?.warehouses.filter((warehouse) => warehouse.active) ?? [], [inventory?.warehouses]);
   const customers = accounting?.customers ?? [];
@@ -339,6 +344,56 @@ export function PosScreen() {
     setNewCustomerName('');
     setNewCustomerPan('');
     notifications.show({ color: 'teal', title: 'Customer selected', message: existingCustomer.name });
+  };
+  const itemMutation = useMutation({
+    mutationFn: () =>
+      erpFetch<InventoryItem>('/api/inventory/items', {
+        method: 'POST',
+        body: JSON.stringify({
+          tenantId,
+          sku: newItemSku.trim(),
+          name: newItemName.trim(),
+          unit: newItemUnit.trim() || 'PCS',
+          saleRate: Number(newItemSaleRate) || 0,
+          purchaseRate: 0,
+          vatRate: Number(newItemVatRate) || 0,
+        }),
+      }),
+    onSuccess: async (item) => {
+      notifications.show({ color: 'teal', title: 'Item created', message: `${item.sku} - ${item.name}` });
+      setItemId(item.id);
+      setNewItemSku('');
+      setNewItemName('');
+      setNewItemUnit('PCS');
+      setNewItemSaleRate(0);
+      setNewItemVatRate(13);
+      await refetchInventory();
+    },
+    onError: (itemError) => {
+      const statusPrefix = itemError instanceof ApiError ? `HTTP ${itemError.status}: ` : '';
+      notifications.show({
+        color: 'red',
+        title: 'Unable to create item',
+        message: itemError instanceof Error ? `${statusPrefix}${itemError.message}` : 'Item creation failed',
+      });
+    },
+  });
+  const createPosItem = () => {
+    if (!tenantId) {
+      notifications.show({ color: 'yellow', title: 'Company required', message: 'Select a company before creating item.' });
+      return;
+    }
+    if (!newItemSku.trim() || !newItemName.trim()) {
+      notifications.show({ color: 'yellow', title: 'Item required', message: 'Enter SKU and item name.' });
+      return;
+    }
+    itemMutation.mutate();
+  };
+  const handleQuickItemKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      createPosItem();
+    }
   };
   const saleMutation = useMutation({
     mutationFn: async () => {
@@ -981,6 +1036,33 @@ export function PosScreen() {
               />
               <Button loading={customerMutation.isPending} onClick={createPosCustomer}>
                 Add Customer
+              </Button>
+            </Group>
+            <Group mb="md" grow align="end">
+              <TextInput
+                label="Quick item"
+                placeholder="SKU"
+                value={newItemSku}
+                onChange={(event) => setNewItemSku(event.currentTarget.value)}
+                onKeyDown={handleQuickItemKeyDown}
+              />
+              <TextInput
+                label="Item name"
+                placeholder="Name"
+                value={newItemName}
+                onChange={(event) => setNewItemName(event.currentTarget.value)}
+                onKeyDown={handleQuickItemKeyDown}
+              />
+              <TextInput
+                label="Unit"
+                value={newItemUnit}
+                onChange={(event) => setNewItemUnit(event.currentTarget.value)}
+                onKeyDown={handleQuickItemKeyDown}
+              />
+              <NumberInput label="Sale rate" min={0} value={newItemSaleRate} onChange={(value) => setNewItemSaleRate(Number(value) || 0)} />
+              <NumberInput label="VAT %" min={0} value={newItemVatRate} onChange={(value) => setNewItemVatRate(Number(value) || 0)} />
+              <Button loading={itemMutation.isPending} onClick={createPosItem}>
+                Add Item
               </Button>
             </Group>
             {selectedItem ? (
