@@ -6,6 +6,7 @@ import { ErpShell } from '../components/layout/erp-shell';
 import { AccountingDashboard } from '../features/accounting/accounting-dashboard';
 import { LoginScreen } from '../features/auth/login-screen';
 import { DeveloperPanelDashboard } from '../features/developer-panel/developer-panel-dashboard';
+import { InventoryDashboard } from '../features/inventory/inventory-dashboard';
 import { PosScreen } from '../features/pos/pos-screen';
 import { useErpStore } from '../stores/use-erp-store';
 
@@ -19,6 +20,9 @@ export default function Home() {
         <DeveloperPanelDashboard />
         <ModuleGuard moduleKey="accounting">
           <AccountingDashboard />
+        </ModuleGuard>
+        <ModuleGuard moduleKey="inventory">
+          <InventoryDashboard />
         </ModuleGuard>
         <ModuleGuard moduleKey="pos">
           <PosScreen />
