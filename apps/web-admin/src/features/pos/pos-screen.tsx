@@ -1,6 +1,6 @@
 'use client';
 
-import { Alert, Badge, Button, Card, Grid, Group, Loader, NumberInput, Select, SimpleGrid, Stack, Text, TextInput, Title } from '@mantine/core';
+import { Alert, Badge, Button, Card, Grid, Group, Loader, NumberInput, Select, SimpleGrid, Stack, Switch, Text, TextInput, Title } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useMutation } from '@tanstack/react-query';
 import type { ColDef, ICellRendererParams } from 'ag-grid-community';
@@ -156,6 +156,8 @@ export function PosScreen() {
   const [heldCarts, setHeldCarts] = useState<HeldCart[]>([]);
   const [selectedHeldCartId, setSelectedHeldCartId] = useState('');
   const [selectedPosBillId, setSelectedPosBillId] = useState('');
+  const [showInStockOnly, setShowInStockOnly] = useState(true);
+  const [showLowStockOnly, setShowLowStockOnly] = useState(false);
   const activeItems = useMemo(() => inventory?.items.filter((item) => item.active) ?? [], [inventory?.items]);
   const activeWarehouses = useMemo(() => inventory?.warehouses.filter((warehouse) => warehouse.active) ?? [], [inventory?.warehouses]);
   const customers = accounting?.customers ?? [];
@@ -210,6 +212,15 @@ export function PosScreen() {
         (first, second) => first.sku.localeCompare(second.sku),
       ),
     [inventory?.warehouseStock, selectedWarehouseId],
+  );
+  const visibleWarehouseStock = useMemo(
+    () =>
+      selectedWarehouseStock.filter((row) => {
+        if (showInStockOnly && row.quantity <= 0) return false;
+        if (showLowStockOnly && row.quantity > 5) return false;
+        return true;
+      }),
+    [selectedWarehouseStock, showInStockOnly, showLowStockOnly],
   );
   const lowStockCount = selectedWarehouseStock.filter((row) => row.quantity <= 5).length;
   const activeTerminals = terminals?.filter((terminal) => terminal.active).length ?? 0;
@@ -883,11 +894,23 @@ export function PosScreen() {
                 <Badge color={lowStockCount > 0 ? 'yellow' : 'teal'} variant="light">
                   {lowStockCount} Low
                 </Badge>
-                <Badge variant="light">{selectedWarehouseStock.length} Items</Badge>
+                <Badge variant="light">{visibleWarehouseStock.length} Items</Badge>
               </Group>
             </Group>
+            <Group mb="md">
+              <Switch
+                label="In stock only"
+                checked={showInStockOnly}
+                onChange={(event) => setShowInStockOnly(event.currentTarget.checked)}
+              />
+              <Switch
+                label="Low stock only"
+                checked={showLowStockOnly}
+                onChange={(event) => setShowLowStockOnly(event.currentTarget.checked)}
+              />
+            </Group>
             <AgGridTable
-              rows={selectedWarehouseStock}
+              rows={visibleWarehouseStock}
               columns={warehouseStockColumns}
               height={300}
               exportFileName={`pos-stock-${selectedWarehouseName.replace(/\s+/g, '-').toLowerCase()}-${currentDateAd}.csv`}
