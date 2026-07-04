@@ -26,6 +26,7 @@ import { BsAdDatePicker } from '../../components/date/bs-ad-date-picker';
 import { FormShell } from '../../components/forms/form-shell';
 import { AgGridTable } from '../../components/tables/ag-grid-table';
 import {
+  CashBookLine,
   JournalRegisterEntry,
   PurchaseInvoice,
   SalesInvoice,
@@ -172,6 +173,17 @@ const settlementColumns: ColDef<SettlementVoucher>[] = [
   { field: 'dateAd', headerName: 'Date A.D.', valueFormatter: ({ value }) => String(value ?? '').slice(0, 10) },
   { field: 'amount', headerName: 'Amount', type: 'numericColumn', valueFormatter: ({ value }) => money(value ?? 0) },
   { field: 'narration', headerName: 'Narration', minWidth: 220 },
+];
+
+const cashBookColumns: ColDef<CashBookLine>[] = [
+  { field: 'voucherNo', headerName: 'Voucher' },
+  { field: 'dateAd', headerName: 'Date A.D.', valueFormatter: ({ value }) => String(value ?? '').slice(0, 10) },
+  { field: 'source', headerName: 'Source' },
+  { headerName: 'Cash / Bank A/C', valueGetter: ({ data }) => data?.account ? `${data.account.code} - ${data.account.name}` : '-' },
+  { field: 'narration', headerName: 'Narration', minWidth: 220 },
+  { field: 'receipt', headerName: 'Receipt', type: 'numericColumn', valueFormatter: ({ value }) => money(value ?? 0) },
+  { field: 'payment', headerName: 'Payment', type: 'numericColumn', valueFormatter: ({ value }) => money(value ?? 0) },
+  { field: 'balance', headerName: 'Balance', type: 'numericColumn', valueFormatter: ({ value }) => money(value ?? 0) },
 ];
 
 const trialColumns: ColDef<TrialBalanceRow>[] = [
@@ -822,6 +834,7 @@ export function AccountingDashboard() {
             <Tabs.Tab value="journals">Journal Register</Tabs.Tab>
             <Tabs.Tab value="receipts">Receipts</Tabs.Tab>
             <Tabs.Tab value="payments">Payments</Tabs.Tab>
+            <Tabs.Tab value="cash-book">Cash Book</Tabs.Tab>
             <Tabs.Tab value="trial">Trial Balance</Tabs.Tab>
             <Tabs.Tab value="sales-vat">VAT Sales Book</Tabs.Tab>
             <Tabs.Tab value="purchase-vat">VAT Purchase Book</Tabs.Tab>
@@ -841,6 +854,9 @@ export function AccountingDashboard() {
           </Tabs.Panel>
           <Tabs.Panel value="payments" pt="md">
             <AgGridTable rows={data?.payments ?? []} columns={settlementColumns} />
+          </Tabs.Panel>
+          <Tabs.Panel value="cash-book" pt="md">
+            <AgGridTable rows={data?.cashBook ?? []} columns={cashBookColumns} />
           </Tabs.Panel>
           <Tabs.Panel value="trial" pt="md">
             <AgGridTable rows={data?.trialBalance ?? []} columns={trialColumns} />

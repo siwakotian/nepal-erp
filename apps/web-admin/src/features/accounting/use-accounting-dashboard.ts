@@ -2,6 +2,7 @@
 
 import { useQuery } from '@tanstack/react-query';
 import {
+  CashBookLine,
   ChartAccount,
   InventoryItem,
   JournalRegisterEntry,
@@ -26,6 +27,7 @@ export interface AccountingDashboardData {
   purchaseInvoices: PurchaseInvoice[];
   receipts: SettlementVoucher[];
   payments: SettlementVoucher[];
+  cashBook: CashBookLine[];
   salesVatBook: VatBookRow[];
   purchaseVatBook: VatBookRow[];
   trialBalance: TrialBalanceRow[];
@@ -55,6 +57,7 @@ export function useAccountingDashboard(tenantId: string, fiscalYearId: string) {
         purchaseInvoices,
         receipts,
         payments,
+        cashBook,
         salesVatBook,
         purchaseVatBook,
         trialBalance,
@@ -72,6 +75,9 @@ export function useAccountingDashboard(tenantId: string, fiscalYearId: string) {
           erpFetch<PurchaseInvoice[]>(`/api/accounting/purchase-invoices?${tenantQuery(tenantId)}`),
           erpFetch<SettlementVoucher[]>(`/api/accounting/receipts?${tenantQuery(tenantId)}`),
           erpFetch<SettlementVoucher[]>(`/api/accounting/payments?${tenantQuery(tenantId)}`),
+          erpFetch<CashBookLine[]>(
+            `/api/accounting/cash-book?${fiscalYearId ? fiscalQuery(tenantId, fiscalYearId) : tenantQuery(tenantId)}`,
+          ),
           erpFetch<VatBookRow[]>(`/api/accounting/vat-book/sales?${tenantQuery(tenantId)}`),
           erpFetch<VatBookRow[]>(`/api/accounting/vat-book/purchases?${tenantQuery(tenantId)}`),
           fiscalYearId
@@ -90,6 +96,7 @@ export function useAccountingDashboard(tenantId: string, fiscalYearId: string) {
         purchaseInvoices,
         receipts,
         payments,
+        cashBook,
         salesVatBook,
         purchaseVatBook,
         trialBalance,
