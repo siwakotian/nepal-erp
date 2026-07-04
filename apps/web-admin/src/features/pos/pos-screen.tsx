@@ -267,6 +267,16 @@ export function PosScreen() {
     setCartRows([]);
     setPaidAmount(0);
   };
+  const resetCounterSetup = () => {
+    window.localStorage.removeItem(POS_PREFERENCES_KEY);
+    setTerminalId('WEB-POS-01');
+    setWarehouseId(defaultWarehouseId);
+    setCashAccountId(defaultCashAccountId);
+    setShowInStockOnly(true);
+    setShowLowStockOnly(false);
+    clearCart();
+    notifications.show({ color: 'teal', title: 'Counter setup reset', message: 'POS preferences were restored to defaults.' });
+  };
   const saleMutation = useMutation({
     mutationFn: async () => {
       await erpFetch('/api/accounting/sales-invoices', {
@@ -1026,6 +1036,9 @@ export function PosScreen() {
                 <TextInput label="Terminal ID" value={terminalId} onChange={(event) => setTerminalId(event.currentTarget.value)} />
                 <Button loading={registerTerminal.isPending} disabled={!tenantId} onClick={syncTerminal}>
                   Register / Sync Terminal
+                </Button>
+                <Button color="red" variant="light" onClick={resetCounterSetup}>
+                  Reset Counter Setup
                 </Button>
               </Stack>
             </Card>
