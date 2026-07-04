@@ -143,6 +143,8 @@ export function PosScreen() {
   const defaultCustomerId = customers[0]?.id ?? '';
   const selectedCustomerName = customers.find((customer) => customer.id === (customerId || defaultCustomerId))?.name ?? 'Walk-in Customer';
   const defaultWarehouseId = activeWarehouses[0]?.id ?? '';
+  const selectedWarehouseId = warehouseId || defaultWarehouseId;
+  const selectedWarehouseName = activeWarehouses.find((warehouse) => warehouse.id === selectedWarehouseId)?.name ?? 'Selected warehouse';
   const receivableAccountId = findAccountId(assetAccounts, ['receivable', 'customer', 'debtor']);
   const defaultCashAccountId = findAccountId(cashAccounts.length ? cashAccounts : assetAccounts, ['cash', 'bank', 'wallet']);
   const salesAccountId = findAccountId(incomeAccounts, ['sales', 'revenue']);
@@ -175,7 +177,26 @@ export function PosScreen() {
   const todayReceiptTotal = todayPosReceipts.reduce((sum, receipt) => sum + Number(receipt.amount), 0);
   const todayCreditTotal = Math.max(todaySalesTotal - todayReceiptTotal, 0);
   const activeTerminals = terminals?.filter((terminal) => terminal.active).length ?? 0;
+  const availableStockByItem = useMemo(() => {
+    const balances = new Map<string, number>();
+    inventory?.warehouseStock
+      .filter((row) => row.warehouseId === selectedWarehouseId)
+      .forEach((row) => balances.set(row.itemId, Number(row.quantity) || 0));
+    return balances;
+  }, [inventory?.warehouseStock, selectedWarehouseId]);
+  const getAvailableStock = (stockItemId: string) => availableStockByItem.get(stockItemId) ?? 0;
+  const stockIssue = cartRows.find((row) => row.quantity > getAvailableStock(row.itemId));
+  const selectedItemAvailableStock = selectedItem ? getAvailableStock(selectedItem.id) : 0;
   const updateCartQuantity = (itemIdToUpdate: string, nextQuantity: number) => {
+    const available = getAvailableStock(itemIdToUpdate);
+    if (nextQuantity > available) {
+      notifications.show({
+        color: 'yellow',
+        title: 'Insufficient stock',
+        message: `${selectedWarehouseName} has ${money(available)} available.`,
+      });
+      return;
+    }
     setCartRows((rows) =>
       rows
         .map((row) => (row.itemId === itemIdToUpdate ? recalculateCartLine(row, nextQuantity) : row))
@@ -199,7 +220,7 @@ export function PosScreen() {
           customerId: customerId || defaultCustomerId,
           invoiceNo: posInvoiceNo,
           dateAd: currentDateAd,
-          warehouseId: warehouseId || defaultWarehouseId,
+          warehouseId: selectedWarehouseId,
           receivableAccountId,
           salesAccountId,
           vatPayableAccountId,
@@ -324,12 +345,25 @@ export function PosScreen() {
       notifications.show({ color: 'yellow', title: 'Quantity required', message: 'Enter a quantity greater than zero.' });
       return;
     }
+    if (!selectedWarehouseId) {
+      notifications.show({ color: 'yellow', title: 'Warehouse required', message: 'Select a warehouse before adding POS items.' });
+      return;
+    }
 
     const rate = Number(nextItem.saleRate) || 0;
     const vatRate = Number(nextItem.vatRate) || 0;
     setCartRows((rows) => {
       const existing = rows.find((row) => row.itemId === nextItem.id);
       const nextQty = (existing?.quantity ?? 0) + nextQuantity;
+      const available = getAvailableStock(nextItem.id);
+      if (nextQty > available) {
+        notifications.show({
+          color: 'yellow',
+          title: 'Insufficient stock',
+          message: `${selectedWarehouseName} has ${money(available)} ${nextItem.unit} available.`,
+        });
+        return rows;
+      }
       const nextLine: CartLine = {
         itemId: nextItem.id,
         sku: nextItem.sku,
@@ -378,6 +412,14 @@ export function PosScreen() {
     }
     if (!(warehouseId || defaultWarehouseId)) {
       notifications.show({ color: 'yellow', title: 'Warehouse required', message: 'Create or select a warehouse before posting POS sale.' });
+      return;
+    }
+    if (stockIssue) {
+      notifications.show({
+        color: 'yellow',
+        title: 'Insufficient stock',
+        message: `${stockIssue.name} needs ${money(stockIssue.quantity)}, but ${selectedWarehouseName} has ${money(getAvailableStock(stockIssue.itemId))}.`,
+      });
       return;
     }
     if (!receivableAccountId || !salesAccountId || !vatPayableAccountId) {
@@ -703,6 +745,16 @@ export function PosScreen() {
               <NumberInput label="Qty" min={1} value={quantity} onChange={(value) => setQuantity(Number(value) || 1)} />
               <Button mt={24} onClick={() => addItem()}>Add Item</Button>
             </Group>
+            {selectedItem ? (
+              <Alert color={selectedItemAvailableStock > 0 ? 'teal' : 'yellow'} mb="md">
+                {selectedWarehouseName}: {money(selectedItemAvailableStock)} {selectedItem.unit} available for {selectedItem.sku}
+              </Alert>
+            ) : null}
+            {stockIssue ? (
+              <Alert color="red" mb="md" title="Cart exceeds stock">
+                {stockIssue.name} quantity is {money(stockIssue.quantity)}, but {selectedWarehouseName} has {money(getAvailableStock(stockIssue.itemId))}.
+              </Alert>
+            ) : null}
             <AgGridTable rows={cartRows} columns={cartColumns} height={320} />
           </Card>
         </Grid.Col>
