@@ -3,7 +3,7 @@
 import { Alert, Button, Card, Grid, Group, Loader, NumberInput, Select, SimpleGrid, Stack, Tabs, Text, TextInput, Title } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useMutation } from '@tanstack/react-query';
-import type { ColDef } from 'ag-grid-community';
+import type { ColDef, ICellRendererParams } from 'ag-grid-community';
 import { useEffect } from 'react';
 import { SubmitHandler, useFormContext } from 'react-hook-form';
 import { z } from 'zod';
@@ -68,7 +68,7 @@ const todayAd = () => {
   return local.toISOString().slice(0, 10);
 };
 
-const itemColumns: ColDef<InventoryItem>[] = [
+const itemColumnsBase: ColDef<InventoryItem>[] = [
   { field: 'sku', headerName: 'SKU' },
   { field: 'name', headerName: 'Item', minWidth: 220 },
   { field: 'unit', headerName: 'Unit' },
@@ -78,7 +78,7 @@ const itemColumns: ColDef<InventoryItem>[] = [
   { field: 'active', headerName: 'Active' },
 ];
 
-const warehouseColumns: ColDef<Warehouse>[] = [
+const warehouseColumnsBase: ColDef<Warehouse>[] = [
   { field: 'code', headerName: 'Code' },
   { field: 'name', headerName: 'Warehouse', minWidth: 220 },
   { field: 'active', headerName: 'Active' },
@@ -317,6 +317,38 @@ export function InventoryDashboard() {
       });
     },
   });
+  const itemStatusMutation = useMutation({
+    mutationFn: ({ id, active }: { id: string; active: boolean }) =>
+      erpFetch(`/api/inventory/items/${encodeURIComponent(id)}/${active ? 'activate' : 'deactivate'}`, { method: 'PATCH' }),
+    onSuccess: async () => {
+      notifications.show({ color: 'teal', title: 'Item updated', message: 'Item status changed' });
+      await refetch();
+    },
+    onError: (itemError) => {
+      const statusPrefix = itemError instanceof ApiError ? `HTTP ${itemError.status}: ` : '';
+      notifications.show({
+        color: 'red',
+        title: 'Unable to update item',
+        message: itemError instanceof Error ? `${statusPrefix}${itemError.message}` : 'Item update failed',
+      });
+    },
+  });
+  const warehouseStatusMutation = useMutation({
+    mutationFn: ({ id, active }: { id: string; active: boolean }) =>
+      erpFetch(`/api/inventory/warehouses/${encodeURIComponent(id)}/${active ? 'activate' : 'deactivate'}`, { method: 'PATCH' }),
+    onSuccess: async () => {
+      notifications.show({ color: 'teal', title: 'Warehouse updated', message: 'Warehouse status changed' });
+      await refetch();
+    },
+    onError: (warehouseError) => {
+      const statusPrefix = warehouseError instanceof ApiError ? `HTTP ${warehouseError.status}: ` : '';
+      notifications.show({
+        color: 'red',
+        title: 'Unable to update warehouse',
+        message: warehouseError instanceof Error ? `${statusPrefix}${warehouseError.message}` : 'Warehouse update failed',
+      });
+    },
+  });
   const adjustmentMutation = useMutation({
     mutationFn: (values: StockAdjustmentFormValue) =>
       erpFetch('/api/inventory/stock-adjustments', {
@@ -383,6 +415,46 @@ export function InventoryDashboard() {
     }
     transferMutation.mutate(values);
   };
+  const itemReportColumns: ColDef<InventoryItem>[] = [
+    ...itemColumnsBase,
+    {
+      headerName: 'Action',
+      minWidth: 140,
+      suppressCsvExport: true,
+      cellRenderer: ({ data }: ICellRendererParams<InventoryItem>) =>
+        data ? (
+          <Button
+            size="xs"
+            variant="light"
+            color={data.active ? 'red' : 'teal'}
+            loading={itemStatusMutation.isPending}
+            onClick={() => itemStatusMutation.mutate({ id: data.id, active: !data.active })}
+          >
+            {data.active ? 'Deactivate' : 'Activate'}
+          </Button>
+        ) : null,
+    },
+  ];
+  const warehouseReportColumns: ColDef<Warehouse>[] = [
+    ...warehouseColumnsBase,
+    {
+      headerName: 'Action',
+      minWidth: 140,
+      suppressCsvExport: true,
+      cellRenderer: ({ data }: ICellRendererParams<Warehouse>) =>
+        data ? (
+          <Button
+            size="xs"
+            variant="light"
+            color={data.active ? 'red' : 'teal'}
+            loading={warehouseStatusMutation.isPending}
+            onClick={() => warehouseStatusMutation.mutate({ id: data.id, active: !data.active })}
+          >
+            {data.active ? 'Deactivate' : 'Activate'}
+          </Button>
+        ) : null,
+    },
+  ];
 
   return (
     <Stack id="inventory" gap="md">
@@ -557,10 +629,10 @@ export function InventoryDashboard() {
             <AgGridTable rows={data?.stockValuation ?? []} columns={valuationColumns} exportFileName={reportFileName('stock-valuation')} />
           </Tabs.Panel>
           <Tabs.Panel value="items" pt="md">
-            <AgGridTable rows={data?.items ?? []} columns={itemColumns} exportFileName={reportFileName('items')} />
+            <AgGridTable rows={data?.items ?? []} columns={itemReportColumns} exportFileName={reportFileName('items')} />
           </Tabs.Panel>
           <Tabs.Panel value="warehouses" pt="md">
-            <AgGridTable rows={data?.warehouses ?? []} columns={warehouseColumns} exportFileName={reportFileName('warehouses')} />
+            <AgGridTable rows={data?.warehouses ?? []} columns={warehouseReportColumns} exportFileName={reportFileName('warehouses')} />
           </Tabs.Panel>
         </Tabs>
       </Card>
