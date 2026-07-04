@@ -26,6 +26,22 @@ interface CartLine {
   total: number;
 }
 
+interface LastReceipt {
+  invoiceNo: string;
+  receiptNo?: string;
+  dateAd: string;
+  customerName: string;
+  terminalId: string;
+  lines: CartLine[];
+  subtotal: number;
+  vatTotal: number;
+  grandTotal: number;
+  paidAmount: number;
+  receiptAmount: number;
+  changeDue: number;
+  balanceDue: number;
+}
+
 const money = (value: string | number) =>
   Number(value).toLocaleString('en-NP', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -52,6 +68,14 @@ const findAccountId = (accounts: ChartAccount[], terms: string[], fallbackIndex 
   accounts[fallbackIndex]?.id ??
   '';
 
+const escapeHtml = (value: string) =>
+  value
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+
 export function PosScreen() {
   const tenantId = useErpStore((state) => state.company.tenantId);
   const fiscalYearId = useErpStore((state) => state.company.fiscalYearId);
@@ -75,6 +99,7 @@ export function PosScreen() {
   const [quantity, setQuantity] = useState(1);
   const [paidAmount, setPaidAmount] = useState(0);
   const [cartRows, setCartRows] = useState<CartLine[]>([]);
+  const [lastReceipt, setLastReceipt] = useState<LastReceipt | null>(null);
   const activeItems = useMemo(() => inventory?.items.filter((item) => item.active) ?? [], [inventory?.items]);
   const activeWarehouses = useMemo(() => inventory?.warehouses.filter((warehouse) => warehouse.active) ?? [], [inventory?.warehouses]);
   const customers = accounting?.customers ?? [];
@@ -87,6 +112,7 @@ export function PosScreen() {
     return ['cash', 'bank', 'wallet'].some((term) => label.includes(term));
   });
   const defaultCustomerId = customers[0]?.id ?? '';
+  const selectedCustomerName = customers.find((customer) => customer.id === (customerId || defaultCustomerId))?.name ?? 'Walk-in Customer';
   const defaultWarehouseId = activeWarehouses[0]?.id ?? '';
   const receivableAccountId = findAccountId(assetAccounts, ['receivable', 'customer', 'debtor']);
   const defaultCashAccountId = findAccountId(cashAccounts.length ? cashAccounts : assetAccounts, ['cash', 'bank', 'wallet']);
@@ -104,7 +130,7 @@ export function PosScreen() {
   const activeTerminals = terminals?.filter((terminal) => terminal.active).length ?? 0;
   const saleMutation = useMutation({
     mutationFn: async () => {
-      const invoice = await erpFetch('/api/accounting/sales-invoices', {
+      await erpFetch('/api/accounting/sales-invoices', {
         method: 'POST',
         body: JSON.stringify({
           tenantId,
@@ -141,9 +167,24 @@ export function PosScreen() {
         });
       }
 
-      return { invoice, receiptPosted: receiptAmount > 0 };
+      return { receiptPosted: receiptAmount > 0 };
     },
     onSuccess: async ({ receiptPosted }) => {
+      setLastReceipt({
+        invoiceNo: posInvoiceNo,
+        receiptNo: receiptPosted ? posReceiptNo : undefined,
+        dateAd: todayAd(),
+        customerName: selectedCustomerName,
+        terminalId: terminalId.trim() || 'WEB-POS-01',
+        lines: cartRows,
+        subtotal,
+        vatTotal,
+        grandTotal,
+        paidAmount: Number(paidAmount) || 0,
+        receiptAmount,
+        changeDue,
+        balanceDue,
+      });
       notifications.show({
         color: 'teal',
         title: 'POS sale posted',
@@ -283,6 +324,73 @@ export function PosScreen() {
   };
 
   const acceptExactCash = () => setPaidAmount(Number(grandTotal.toFixed(2)));
+
+  const printLastReceipt = () => {
+    if (!lastReceipt) return;
+    const receiptWindow = window.open('', 'pos-receipt', 'width=420,height=680');
+    if (!receiptWindow) {
+      notifications.show({ color: 'yellow', title: 'Print blocked', message: 'Allow popups to print the POS receipt.' });
+      return;
+    }
+
+    const rows = lastReceipt.lines
+      .map(
+        (line) => `
+          <tr>
+            <td>${escapeHtml(line.name)}<br /><small>${escapeHtml(line.sku)} x ${line.quantity}</small></td>
+            <td class="right">${money(line.rate)}</td>
+            <td class="right">${money(line.total)}</td>
+          </tr>
+        `,
+      )
+      .join('');
+
+    receiptWindow.document.write(`
+      <!doctype html>
+      <html>
+        <head>
+          <title>${escapeHtml(lastReceipt.invoiceNo)}</title>
+          <style>
+            body { font-family: Arial, sans-serif; margin: 16px; color: #111827; }
+            h1 { font-size: 18px; margin: 0 0 4px; text-align: center; }
+            .meta, small { color: #4b5563; font-size: 11px; }
+            table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+            th, td { border-bottom: 1px solid #e5e7eb; padding: 6px 0; font-size: 12px; vertical-align: top; }
+            .right { text-align: right; }
+            .total td { font-weight: 700; font-size: 14px; }
+            .footer { margin-top: 16px; text-align: center; font-size: 11px; color: #4b5563; }
+            @media print { body { margin: 0; } button { display: none; } }
+          </style>
+        </head>
+        <body>
+          <h1>Nepal ERP</h1>
+          <div class="meta">Invoice: ${escapeHtml(lastReceipt.invoiceNo)}</div>
+          ${lastReceipt.receiptNo ? `<div class="meta">Receipt: ${escapeHtml(lastReceipt.receiptNo)}</div>` : ''}
+          <div class="meta">Date: ${escapeHtml(lastReceipt.dateAd)}</div>
+          <div class="meta">Customer: ${escapeHtml(lastReceipt.customerName)}</div>
+          <div class="meta">Terminal: ${escapeHtml(lastReceipt.terminalId)}</div>
+          <table>
+            <thead>
+              <tr><th>Item</th><th class="right">Rate</th><th class="right">Amount</th></tr>
+            </thead>
+            <tbody>${rows}</tbody>
+            <tfoot>
+              <tr><td colspan="2">Taxable</td><td class="right">${money(lastReceipt.subtotal)}</td></tr>
+              <tr><td colspan="2">VAT</td><td class="right">${money(lastReceipt.vatTotal)}</td></tr>
+              <tr class="total"><td colspan="2">Grand Total</td><td class="right">NPR ${money(lastReceipt.grandTotal)}</td></tr>
+              <tr><td colspan="2">Paid</td><td class="right">${money(lastReceipt.paidAmount)}</td></tr>
+              <tr><td colspan="2">Receipt</td><td class="right">${money(lastReceipt.receiptAmount)}</td></tr>
+              <tr><td colspan="2">Change</td><td class="right">${money(lastReceipt.changeDue)}</td></tr>
+              <tr><td colspan="2">Balance</td><td class="right">${money(lastReceipt.balanceDue)}</td></tr>
+            </tfoot>
+          </table>
+          <div class="footer">Thank you</div>
+          <script>window.print();</script>
+        </body>
+      </html>
+    `);
+    receiptWindow.document.close();
+  };
 
   useHotkeys('f5', (event) => {
     event.preventDefault();
@@ -433,6 +541,34 @@ export function PosScreen() {
               <Button size="lg" variant="light" loading={saleMutation.isPending} disabled={!cartRows.length} onClick={postSale}>F6 Receipt</Button>
               <Button size="lg" color="red" variant="light" onClick={() => setCartRows([])}>Esc Cancel</Button>
             </SimpleGrid>
+            {lastReceipt ? (
+              <Card withBorder radius="md">
+                <Group justify="space-between" mb="xs">
+                  <div>
+                    <Text fw={700}>Last Receipt</Text>
+                    <Text size="sm" c="dimmed">
+                      {lastReceipt.invoiceNo}
+                      {lastReceipt.receiptNo ? ` / ${lastReceipt.receiptNo}` : ' / credit'}
+                    </Text>
+                  </div>
+                  <Button size="xs" variant="light" onClick={printLastReceipt}>Print</Button>
+                </Group>
+                <Group justify="space-between">
+                  <Text size="sm" c="dimmed">Total</Text>
+                  <Text size="sm" fw={700}>NPR {money(lastReceipt.grandTotal)}</Text>
+                </Group>
+                <Group justify="space-between">
+                  <Text size="sm" c="dimmed">Paid</Text>
+                  <Text size="sm" fw={700}>NPR {money(lastReceipt.paidAmount)}</Text>
+                </Group>
+                <Group justify="space-between">
+                  <Text size="sm" c="dimmed">Balance</Text>
+                  <Text size="sm" fw={700} c={lastReceipt.balanceDue > 0 ? 'red' : 'teal'}>
+                    NPR {money(lastReceipt.balanceDue)}
+                  </Text>
+                </Group>
+              </Card>
+            ) : null}
           </Stack>
         </Grid.Col>
       </Grid>
