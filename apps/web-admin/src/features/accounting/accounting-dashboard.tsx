@@ -679,6 +679,7 @@ export function AccountingDashboard() {
                 ? 'Post Purchase Invoice'
                 : 'Post Sales Invoice'
           }
+          isSubmitting={postMutation.isPending}
           onSubmit={onSubmit}
         >
           <InvoiceFields />
@@ -701,6 +702,7 @@ export function AccountingDashboard() {
           submitLabel={
             postMutation.isPending ? 'Posting...' : activeWorkflow === 'payment' ? 'Post Payment Voucher' : 'Post Receipt'
           }
+          isSubmitting={postMutation.isPending}
           onSubmit={onSettlementSubmit}
         >
           <SettlementFields />
@@ -722,6 +724,7 @@ export function AccountingDashboard() {
           submitLabel={
             postMutation.isPending ? 'Posting...' : activeWorkflow === 'contra' ? 'Post Contra Voucher' : 'Post Journal Voucher'
           }
+          isSubmitting={postMutation.isPending}
           onSubmit={onJournalSubmit}
         >
           <JournalFields />
