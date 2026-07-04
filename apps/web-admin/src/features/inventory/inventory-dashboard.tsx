@@ -1,11 +1,29 @@
 'use client';
 
-import { Alert, Button, Card, Group, Loader, SimpleGrid, Stack, Tabs, Text, Title } from '@mantine/core';
+import { Alert, Button, Card, Grid, Group, Loader, NumberInput, Select, SimpleGrid, Stack, Tabs, Text, TextInput, Title } from '@mantine/core';
+import { notifications } from '@mantine/notifications';
+import { useMutation } from '@tanstack/react-query';
 import type { ColDef } from 'ag-grid-community';
+import { useEffect } from 'react';
+import { SubmitHandler, useFormContext } from 'react-hook-form';
+import { z } from 'zod';
+import { BsAdDatePicker } from '../../components/date/bs-ad-date-picker';
+import { FormShell } from '../../components/forms/form-shell';
 import { AgGridTable } from '../../components/tables/ag-grid-table';
 import { InventoryItem, StockMovement, StockValuationRow, Warehouse, WarehouseStockRow } from '../../lib/api';
+import { ApiError, erpFetch } from '../../services/api-client';
 import { useErpStore } from '../../stores/use-erp-store';
 import { useInventoryDashboard } from './use-inventory-dashboard';
+
+const stockAdjustmentSchema = z.object({
+  itemId: z.string().min(1, 'Item is required'),
+  warehouseId: z.string().min(1, 'Warehouse is required'),
+  quantity: z.coerce.number().refine((value) => value !== 0, 'Quantity cannot be zero'),
+  dateAd: z.string().min(1, 'Date is required'),
+  reference: z.string().optional(),
+});
+
+type StockAdjustmentFormValue = z.infer<typeof stockAdjustmentSchema>;
 
 const money = (value: string | number) =>
   Number(value).toLocaleString('en-NP', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -60,13 +78,91 @@ const warehouseStockColumns: ColDef<WarehouseStockRow>[] = [
   { field: 'quantity', headerName: 'Qty', type: 'numericColumn', valueFormatter: ({ value }) => money(value ?? 0) },
 ];
 
+function StockAdjustmentFields({ items, warehouses }: { items: InventoryItem[]; warehouses: Warehouse[] }) {
+  const { register, setValue, watch } = useFormContext<StockAdjustmentFormValue>();
+  const calendarMode = useErpStore((state) => state.company.calendarMode);
+  const activeItems = items.filter((item) => item.active);
+  const activeWarehouses = warehouses.filter((warehouse) => warehouse.active);
+  const itemId = watch('itemId');
+  const warehouseId = watch('warehouseId');
+  const quantity = watch('quantity');
+  const dateAd = watch('dateAd');
+  const defaultItemId = activeItems[0]?.id ?? '';
+  const defaultWarehouseId = activeWarehouses[0]?.id ?? '';
+
+  useEffect(() => {
+    if (defaultItemId && !itemId) setValue('itemId', defaultItemId, { shouldValidate: true });
+    if (defaultWarehouseId && !warehouseId) setValue('warehouseId', defaultWarehouseId, { shouldValidate: true });
+    if (!dateAd) setValue('dateAd', todayAd(), { shouldValidate: true });
+  }, [dateAd, defaultItemId, defaultWarehouseId, itemId, setValue, warehouseId]);
+
+  return (
+    <Grid>
+      <Grid.Col span={{ base: 12, sm: 4 }}>
+        <Select
+          searchable
+          label="Item"
+          data={activeItems.map((item) => ({ value: item.id, label: `${item.sku} - ${item.name}` }))}
+          value={itemId || defaultItemId || null}
+          onChange={(value) => setValue('itemId', value ?? '', { shouldValidate: true })}
+        />
+      </Grid.Col>
+      <Grid.Col span={{ base: 12, sm: 4 }}>
+        <Select
+          searchable
+          label="Warehouse"
+          data={activeWarehouses.map((warehouse) => ({ value: warehouse.id, label: `${warehouse.code} - ${warehouse.name}` }))}
+          value={warehouseId || defaultWarehouseId || null}
+          onChange={(value) => setValue('warehouseId', value ?? '', { shouldValidate: true })}
+        />
+      </Grid.Col>
+      <Grid.Col span={{ base: 12, sm: 4 }}>
+        <BsAdDatePicker label="Adjustment date" value={dateAd} bsValue="2083-04-01" mode={calendarMode} onChange={(next) => setValue('dateAd', next)} />
+      </Grid.Col>
+      <Grid.Col span={{ base: 12, sm: 3 }}>
+        <NumberInput label="Quantity" value={quantity} onChange={(value) => setValue('quantity', Number(value) || 0, { shouldValidate: true })} />
+      </Grid.Col>
+      <Grid.Col span={{ base: 12, sm: 9 }}>
+        <TextInput label="Reference" {...register('reference')} />
+      </Grid.Col>
+    </Grid>
+  );
+}
+
 export function InventoryDashboard() {
   const tenantId = useErpStore((state) => state.company.tenantId);
+  const setActiveWorkflow = useErpStore((state) => state.setActiveWorkflow);
   const { data, error, isLoading, refetch } = useInventoryDashboard(tenantId);
   const stockValue = data?.stockValuation.reduce((sum, row) => sum + row.value, 0) ?? 0;
   const activeItems = data?.items.filter((item) => item.active).length ?? 0;
   const activeWarehouses = data?.warehouses.filter((warehouse) => warehouse.active).length ?? 0;
   const reportFileName = (report: string) => `nepal-erp-${report}-${todayAd()}.csv`;
+  const adjustmentMutation = useMutation({
+    mutationFn: (values: StockAdjustmentFormValue) =>
+      erpFetch('/api/inventory/stock-adjustments', {
+        method: 'POST',
+        body: JSON.stringify({ ...values, tenantId }),
+      }),
+    onSuccess: async () => {
+      notifications.show({ color: 'teal', title: 'Stock adjusted', message: 'Inventory reports refreshed' });
+      await refetch();
+    },
+    onError: (adjustmentError) => {
+      const statusPrefix = adjustmentError instanceof ApiError ? `HTTP ${adjustmentError.status}: ` : '';
+      notifications.show({
+        color: 'red',
+        title: 'Unable to adjust stock',
+        message: adjustmentError instanceof Error ? `${statusPrefix}${adjustmentError.message}` : 'Stock adjustment failed',
+      });
+    },
+  });
+  const onAdjustmentSubmit: SubmitHandler<StockAdjustmentFormValue> = (values) => {
+    if (!tenantId) {
+      notifications.show({ color: 'yellow', title: 'Company required', message: 'Select a company before adjusting stock.' });
+      return;
+    }
+    adjustmentMutation.mutate(values);
+  };
 
   return (
     <Stack id="inventory" gap="md">
@@ -76,7 +172,15 @@ export function InventoryDashboard() {
           <Text c="dimmed">Items, warehouses, stock movement, valuation, and warehouse stock.</Text>
         </div>
         <Group>
-          <Button variant="light">Stock Adjustment</Button>
+          <Button
+            variant="light"
+            onClick={() => {
+              setActiveWorkflow('inventory');
+              document.getElementById('stock-adjustment-workflow')?.scrollIntoView({ behavior: 'smooth' });
+            }}
+          >
+            Stock Adjustment
+          </Button>
           <Button onClick={() => refetch()}>Refresh</Button>
         </Group>
       </Group>
@@ -102,6 +206,25 @@ export function InventoryDashboard() {
           <Title order={3}>NPR {money(stockValue)}</Title>
         </Card>
       </SimpleGrid>
+
+      <div id="stock-adjustment-workflow">
+        <FormShell
+          schema={stockAdjustmentSchema}
+          defaultValues={{
+            itemId: '',
+            warehouseId: '',
+            quantity: 1,
+            dateAd: todayAd(),
+            reference: '',
+          }}
+          submitLabel={adjustmentMutation.isPending ? 'Adjusting...' : 'Post Stock Adjustment'}
+          isSubmitting={adjustmentMutation.isPending}
+          workflowId="inventory"
+          onSubmit={onAdjustmentSubmit}
+        >
+          <StockAdjustmentFields items={data?.items ?? []} warehouses={data?.warehouses ?? []} />
+        </FormShell>
+      </div>
 
       <Card withBorder radius="md">
         <Group justify="space-between" mb="md">
