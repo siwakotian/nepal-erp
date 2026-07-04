@@ -25,6 +25,24 @@ const stockAdjustmentSchema = z.object({
 
 type StockAdjustmentFormValue = z.infer<typeof stockAdjustmentSchema>;
 
+const itemSchema = z.object({
+  sku: z.string().min(1, 'SKU is required'),
+  name: z.string().min(1, 'Item name is required'),
+  unit: z.string().min(1, 'Unit is required'),
+  saleRate: z.coerce.number().min(0),
+  purchaseRate: z.coerce.number().min(0),
+  vatRate: z.coerce.number().min(0),
+});
+
+type ItemFormValue = z.infer<typeof itemSchema>;
+
+const warehouseSchema = z.object({
+  code: z.string().min(1, 'Warehouse code is required'),
+  name: z.string().min(1, 'Warehouse name is required'),
+});
+
+type WarehouseFormValue = z.infer<typeof warehouseSchema>;
+
 const stockTransferSchema = z
   .object({
     itemId: z.string().min(1, 'Item is required'),
@@ -93,6 +111,51 @@ const warehouseStockColumns: ColDef<WarehouseStockRow>[] = [
   { field: 'unit', headerName: 'Unit' },
   { field: 'quantity', headerName: 'Qty', type: 'numericColumn', valueFormatter: ({ value }) => money(value ?? 0) },
 ];
+
+function ItemFields() {
+  const { register, setValue, watch } = useFormContext<ItemFormValue>();
+  const saleRate = watch('saleRate');
+  const purchaseRate = watch('purchaseRate');
+  const vatRate = watch('vatRate');
+
+  return (
+    <Grid>
+      <Grid.Col span={{ base: 12, sm: 2 }}>
+        <TextInput label="SKU" {...register('sku')} />
+      </Grid.Col>
+      <Grid.Col span={{ base: 12, sm: 4 }}>
+        <TextInput label="Item name" {...register('name')} />
+      </Grid.Col>
+      <Grid.Col span={{ base: 12, sm: 2 }}>
+        <TextInput label="Unit" {...register('unit')} />
+      </Grid.Col>
+      <Grid.Col span={{ base: 12, sm: 2 }}>
+        <NumberInput label="Sale rate" min={0} value={saleRate} onChange={(value) => setValue('saleRate', Number(value) || 0, { shouldValidate: true })} />
+      </Grid.Col>
+      <Grid.Col span={{ base: 12, sm: 2 }}>
+        <NumberInput label="Purchase rate" min={0} value={purchaseRate} onChange={(value) => setValue('purchaseRate', Number(value) || 0, { shouldValidate: true })} />
+      </Grid.Col>
+      <Grid.Col span={{ base: 12, sm: 2 }}>
+        <NumberInput label="VAT %" min={0} value={vatRate} onChange={(value) => setValue('vatRate', Number(value) || 0, { shouldValidate: true })} />
+      </Grid.Col>
+    </Grid>
+  );
+}
+
+function WarehouseFields() {
+  const { register } = useFormContext<WarehouseFormValue>();
+
+  return (
+    <Grid>
+      <Grid.Col span={{ base: 12, sm: 3 }}>
+        <TextInput label="Code" {...register('code')} />
+      </Grid.Col>
+      <Grid.Col span={{ base: 12, sm: 9 }}>
+        <TextInput label="Warehouse name" {...register('name')} />
+      </Grid.Col>
+    </Grid>
+  );
+}
 
 function StockAdjustmentFields({ items, warehouses }: { items: InventoryItem[]; warehouses: Warehouse[] }) {
   const { register, setValue, watch } = useFormContext<StockAdjustmentFormValue>();
@@ -216,6 +279,44 @@ export function InventoryDashboard() {
   const activeItems = data?.items.filter((item) => item.active).length ?? 0;
   const activeWarehouses = data?.warehouses.filter((warehouse) => warehouse.active).length ?? 0;
   const reportFileName = (report: string) => `nepal-erp-${report}-${todayAd()}.csv`;
+  const itemMutation = useMutation({
+    mutationFn: (values: ItemFormValue) =>
+      erpFetch('/api/inventory/items', {
+        method: 'POST',
+        body: JSON.stringify({ ...values, tenantId }),
+      }),
+    onSuccess: async () => {
+      notifications.show({ color: 'teal', title: 'Item created', message: 'Inventory masters refreshed' });
+      await refetch();
+    },
+    onError: (itemError) => {
+      const statusPrefix = itemError instanceof ApiError ? `HTTP ${itemError.status}: ` : '';
+      notifications.show({
+        color: 'red',
+        title: 'Unable to create item',
+        message: itemError instanceof Error ? `${statusPrefix}${itemError.message}` : 'Item creation failed',
+      });
+    },
+  });
+  const warehouseMutation = useMutation({
+    mutationFn: (values: WarehouseFormValue) =>
+      erpFetch('/api/inventory/warehouses', {
+        method: 'POST',
+        body: JSON.stringify({ ...values, tenantId }),
+      }),
+    onSuccess: async () => {
+      notifications.show({ color: 'teal', title: 'Warehouse created', message: 'Inventory masters refreshed' });
+      await refetch();
+    },
+    onError: (warehouseError) => {
+      const statusPrefix = warehouseError instanceof ApiError ? `HTTP ${warehouseError.status}: ` : '';
+      notifications.show({
+        color: 'red',
+        title: 'Unable to create warehouse',
+        message: warehouseError instanceof Error ? `${statusPrefix}${warehouseError.message}` : 'Warehouse creation failed',
+      });
+    },
+  });
   const adjustmentMutation = useMutation({
     mutationFn: (values: StockAdjustmentFormValue) =>
       erpFetch('/api/inventory/stock-adjustments', {
@@ -241,6 +342,20 @@ export function InventoryDashboard() {
       return;
     }
     adjustmentMutation.mutate(values);
+  };
+  const onItemSubmit: SubmitHandler<ItemFormValue> = (values) => {
+    if (!tenantId) {
+      notifications.show({ color: 'yellow', title: 'Company required', message: 'Select a company before creating an item.' });
+      return;
+    }
+    itemMutation.mutate(values);
+  };
+  const onWarehouseSubmit: SubmitHandler<WarehouseFormValue> = (values) => {
+    if (!tenantId) {
+      notifications.show({ color: 'yellow', title: 'Company required', message: 'Select a company before creating a warehouse.' });
+      return;
+    }
+    warehouseMutation.mutate(values);
   };
   const transferMutation = useMutation({
     mutationFn: (values: StockTransferFormValue) =>
@@ -277,6 +392,24 @@ export function InventoryDashboard() {
           <Text c="dimmed">Items, warehouses, stock movement, valuation, and warehouse stock.</Text>
         </div>
         <Group>
+          <Button
+            variant="light"
+            onClick={() => {
+              setActiveWorkflow('inventory-item');
+              document.getElementById('item-master-workflow')?.scrollIntoView({ behavior: 'smooth' });
+            }}
+          >
+            New Item
+          </Button>
+          <Button
+            variant="light"
+            onClick={() => {
+              setActiveWorkflow('inventory-warehouse');
+              document.getElementById('warehouse-master-workflow')?.scrollIntoView({ behavior: 'smooth' });
+            }}
+          >
+            New Warehouse
+          </Button>
           <Button
             variant="light"
             onClick={() => {
@@ -320,6 +453,42 @@ export function InventoryDashboard() {
           <Title order={3}>NPR {money(stockValue)}</Title>
         </Card>
       </SimpleGrid>
+
+      <div id="item-master-workflow">
+        <FormShell
+          schema={itemSchema}
+          defaultValues={{
+            sku: '',
+            name: '',
+            unit: 'PCS',
+            saleRate: 0,
+            purchaseRate: 0,
+            vatRate: 13,
+          }}
+          submitLabel={itemMutation.isPending ? 'Creating...' : 'Create Item'}
+          isSubmitting={itemMutation.isPending}
+          workflowId="inventory-item"
+          onSubmit={onItemSubmit}
+        >
+          <ItemFields />
+        </FormShell>
+      </div>
+
+      <div id="warehouse-master-workflow">
+        <FormShell
+          schema={warehouseSchema}
+          defaultValues={{
+            code: '',
+            name: '',
+          }}
+          submitLabel={warehouseMutation.isPending ? 'Creating...' : 'Create Warehouse'}
+          isSubmitting={warehouseMutation.isPending}
+          workflowId="inventory-warehouse"
+          onSubmit={onWarehouseSubmit}
+        >
+          <WarehouseFields />
+        </FormShell>
+      </div>
 
       <div id="stock-adjustment-workflow">
         <FormShell
