@@ -740,6 +740,7 @@ export function AccountingDashboard() {
   const balanceSheetDifference =
     (data?.financialStatements?.balanceSheet.totals.assets ?? 0) -
     (data?.financialStatements?.balanceSheet.totals.liabilitiesAndEquity ?? 0);
+  const reportFileName = (report: string) => `nepal-erp-${report}-${todayAd()}.csv`;
 
   return (
     <Stack id="accounting" gap="md">
@@ -907,40 +908,40 @@ export function AccountingDashboard() {
           </Tabs.List>
 
           <Tabs.Panel value="sales" pt="md">
-            <AgGridTable rows={data?.salesInvoices ?? []} columns={salesColumns} />
+            <AgGridTable rows={data?.salesInvoices ?? []} columns={salesColumns} exportFileName={reportFileName('sales-register')} />
           </Tabs.Panel>
           <Tabs.Panel value="purchases" pt="md">
-            <AgGridTable rows={data?.purchaseInvoices ?? []} columns={purchaseColumns} />
+            <AgGridTable rows={data?.purchaseInvoices ?? []} columns={purchaseColumns} exportFileName={reportFileName('purchase-register')} />
           </Tabs.Panel>
           <Tabs.Panel value="journals" pt="md">
-            <AgGridTable rows={data?.journals ?? []} columns={journalColumns} />
+            <AgGridTable rows={data?.journals ?? []} columns={journalColumns} exportFileName={reportFileName('journal-register')} />
           </Tabs.Panel>
           <Tabs.Panel value="receipts" pt="md">
-            <AgGridTable rows={data?.receipts ?? []} columns={settlementColumns} />
+            <AgGridTable rows={data?.receipts ?? []} columns={settlementColumns} exportFileName={reportFileName('receipts')} />
           </Tabs.Panel>
           <Tabs.Panel value="payments" pt="md">
-            <AgGridTable rows={data?.payments ?? []} columns={settlementColumns} />
+            <AgGridTable rows={data?.payments ?? []} columns={settlementColumns} exportFileName={reportFileName('payments')} />
           </Tabs.Panel>
           <Tabs.Panel value="cash-book" pt="md">
-            <AgGridTable rows={data?.cashBook ?? []} columns={cashBookColumns} />
+            <AgGridTable rows={data?.cashBook ?? []} columns={cashBookColumns} exportFileName={reportFileName('cash-book')} />
           </Tabs.Panel>
           <Tabs.Panel value="general-ledger" pt="md">
-            <AgGridTable rows={ledgerQuery.data ?? []} columns={ledgerColumns} />
+            <AgGridTable rows={ledgerQuery.data ?? []} columns={ledgerColumns} exportFileName={reportFileName('general-ledger')} />
           </Tabs.Panel>
           <Tabs.Panel value="trial" pt="md">
-            <AgGridTable rows={data?.trialBalance ?? []} columns={trialColumns} />
+            <AgGridTable rows={data?.trialBalance ?? []} columns={trialColumns} exportFileName={reportFileName('trial-balance')} />
           </Tabs.Panel>
           <Tabs.Panel value="profit-loss" pt="md">
-            <AgGridTable rows={data?.financialStatements?.profitAndLoss.rows ?? []} columns={statementColumns} />
+            <AgGridTable rows={data?.financialStatements?.profitAndLoss.rows ?? []} columns={statementColumns} exportFileName={reportFileName('profit-loss')} />
           </Tabs.Panel>
           <Tabs.Panel value="balance-sheet" pt="md">
-            <AgGridTable rows={data?.financialStatements?.balanceSheet.rows ?? []} columns={statementColumns} />
+            <AgGridTable rows={data?.financialStatements?.balanceSheet.rows ?? []} columns={statementColumns} exportFileName={reportFileName('balance-sheet')} />
           </Tabs.Panel>
           <Tabs.Panel value="sales-vat" pt="md">
-            <AgGridTable rows={data?.salesVatBook ?? []} columns={vatColumns} />
+            <AgGridTable rows={data?.salesVatBook ?? []} columns={vatColumns} exportFileName={reportFileName('vat-sales-book')} />
           </Tabs.Panel>
           <Tabs.Panel value="purchase-vat" pt="md">
-            <AgGridTable rows={data?.purchaseVatBook ?? []} columns={vatColumns} />
+            <AgGridTable rows={data?.purchaseVatBook ?? []} columns={vatColumns} exportFileName={reportFileName('vat-purchase-book')} />
           </Tabs.Panel>
         </Tabs>
       </Card>
