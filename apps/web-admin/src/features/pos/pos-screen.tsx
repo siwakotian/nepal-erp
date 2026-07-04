@@ -512,6 +512,68 @@ export function PosScreen() {
     receiptWindow.document.close();
   };
 
+  const printShiftSummary = () => {
+    const summaryWindow = window.open('', 'pos-shift-summary', 'width=480,height=720');
+    if (!summaryWindow) {
+      notifications.show({ color: 'yellow', title: 'Print blocked', message: 'Allow popups to print the POS shift summary.' });
+      return;
+    }
+
+    const invoiceRows = todayPosInvoices
+      .map(
+        (invoice) => `
+          <tr>
+            <td>${escapeHtml(invoice.invoiceNo)}</td>
+            <td>${escapeHtml(invoice.customer?.name ?? '-')}</td>
+            <td class="right">${money(invoice.total)}</td>
+          </tr>
+        `,
+      )
+      .join('');
+
+    summaryWindow.document.write(`
+      <!doctype html>
+      <html>
+        <head>
+          <title>POS Shift ${escapeHtml(currentDateAd)}</title>
+          <style>
+            body { font-family: Arial, sans-serif; margin: 16px; color: #111827; }
+            h1 { font-size: 18px; margin: 0 0 4px; text-align: center; }
+            h2 { font-size: 13px; margin: 16px 0 6px; }
+            .meta { color: #4b5563; font-size: 11px; }
+            table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+            th, td { border-bottom: 1px solid #e5e7eb; padding: 6px 0; font-size: 12px; vertical-align: top; }
+            .right { text-align: right; }
+            .total td { font-weight: 700; font-size: 14px; }
+            @media print { body { margin: 0; } }
+          </style>
+        </head>
+        <body>
+          <h1>POS Shift Summary</h1>
+          <div class="meta">Date: ${escapeHtml(currentDateAd)}</div>
+          <div class="meta">Terminal: ${escapeHtml(terminalId.trim() || 'WEB-POS-01')}</div>
+          <table>
+            <tbody>
+              <tr><td>Bills</td><td class="right">${todayPosInvoices.length}</td></tr>
+              <tr><td>Receipts</td><td class="right">${todayPosReceipts.length}</td></tr>
+              <tr><td>Held carts</td><td class="right">${heldCarts.length}</td></tr>
+              <tr class="total"><td>Sales</td><td class="right">NPR ${money(todaySalesTotal)}</td></tr>
+              <tr><td>Cash / Receipt</td><td class="right">NPR ${money(todayReceiptTotal)}</td></tr>
+              <tr><td>Credit</td><td class="right">NPR ${money(todayCreditTotal)}</td></tr>
+            </tbody>
+          </table>
+          <h2>POS Bills</h2>
+          <table>
+            <thead><tr><th>Invoice</th><th>Customer</th><th class="right">Total</th></tr></thead>
+            <tbody>${invoiceRows || '<tr><td colspan="3">No POS bills today</td></tr>'}</tbody>
+          </table>
+          <script>window.print();</script>
+        </body>
+      </html>
+    `);
+    summaryWindow.document.close();
+  };
+
   useHotkeys('f5', (event) => {
     event.preventDefault();
     acceptExactCash();
@@ -535,6 +597,11 @@ export function PosScreen() {
   useHotkeys('alt+l', (event) => {
     event.preventDefault();
     recallHeldCart();
+  });
+
+  useHotkeys('alt+z', (event) => {
+    event.preventDefault();
+    printShiftSummary();
   });
 
   useEffect(() => {
@@ -680,7 +747,10 @@ export function PosScreen() {
                   <Text fw={700}>Today POS</Text>
                   <Text size="sm" c="dimmed">{currentDateAd}</Text>
                 </div>
-                <Badge variant="light">{todayPosInvoices.length} Bill{todayPosInvoices.length === 1 ? '' : 's'}</Badge>
+                <Group gap="xs">
+                  <Badge variant="light">{todayPosInvoices.length} Bill{todayPosInvoices.length === 1 ? '' : 's'}</Badge>
+                  <Button size="xs" variant="light" onClick={printShiftSummary}>Print</Button>
+                </Group>
               </Group>
               <Group justify="space-between">
                 <Text size="sm" c="dimmed">Sales</Text>
