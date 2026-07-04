@@ -90,6 +90,19 @@ const escapeHtml = (value: string) =>
     .replaceAll('"', '&quot;')
     .replaceAll("'", '&#39;');
 
+const recalculateCartLine = (line: CartLine, quantity: number): CartLine => {
+  const nextQuantity = Math.max(quantity, 0);
+  const taxable = nextQuantity * line.rate;
+  const vatAmount = (taxable * line.vatRate) / 100;
+  return {
+    ...line,
+    quantity: nextQuantity,
+    taxable,
+    vatAmount,
+    total: taxable + vatAmount,
+  };
+};
+
 export function PosScreen() {
   const tenantId = useErpStore((state) => state.company.tenantId);
   const fiscalYearId = useErpStore((state) => state.company.fiscalYearId);
@@ -144,6 +157,20 @@ export function PosScreen() {
   const changeDue = Math.max((Number(paidAmount) || 0) - grandTotal, 0);
   const balanceDue = Math.max(grandTotal - (Number(paidAmount) || 0), 0);
   const activeTerminals = terminals?.filter((terminal) => terminal.active).length ?? 0;
+  const updateCartQuantity = (itemIdToUpdate: string, nextQuantity: number) => {
+    setCartRows((rows) =>
+      rows
+        .map((row) => (row.itemId === itemIdToUpdate ? recalculateCartLine(row, nextQuantity) : row))
+        .filter((row) => row.quantity > 0),
+    );
+  };
+  const removeCartLine = (itemIdToRemove: string) => {
+    setCartRows((rows) => rows.filter((row) => row.itemId !== itemIdToRemove));
+  };
+  const clearCart = () => {
+    setCartRows([]);
+    setPaidAmount(0);
+  };
   const saleMutation = useMutation({
     mutationFn: async () => {
       await erpFetch('/api/accounting/sales-invoices', {
@@ -250,12 +277,20 @@ export function PosScreen() {
     { field: 'total', headerName: 'Total', type: 'numericColumn', valueFormatter: ({ value }) => money(value ?? 0) },
     {
       headerName: 'Action',
-      minWidth: 110,
+      minWidth: 190,
       cellRenderer: ({ data }: ICellRendererParams<CartLine>) =>
         data ? (
-          <Button size="xs" color="red" variant="light" onClick={() => setCartRows((rows) => rows.filter((row) => row.itemId !== data.itemId))}>
-            Remove
-          </Button>
+          <Group gap={4} wrap="nowrap">
+            <Button size="xs" variant="light" onClick={() => updateCartQuantity(data.itemId, data.quantity - 1)}>
+              -
+            </Button>
+            <Button size="xs" variant="light" onClick={() => updateCartQuantity(data.itemId, data.quantity + 1)}>
+              +
+            </Button>
+            <Button size="xs" color="red" variant="light" onClick={() => removeCartLine(data.itemId)}>
+              Remove
+            </Button>
+          </Group>
         ) : null,
     },
   ];
@@ -277,20 +312,19 @@ export function PosScreen() {
     setCartRows((rows) => {
       const existing = rows.find((row) => row.itemId === nextItem.id);
       const nextQty = (existing?.quantity ?? 0) + nextQuantity;
-      const taxable = nextQty * rate;
-      const vatAmount = (taxable * vatRate) / 100;
       const nextLine: CartLine = {
         itemId: nextItem.id,
         sku: nextItem.sku,
         name: nextItem.name,
-        quantity: nextQty,
+        quantity: 0,
         rate,
         vatRate,
-        taxable,
-        vatAmount,
-        total: taxable + vatAmount,
+        taxable: 0,
+        vatAmount: 0,
+        total: 0,
       };
-      return existing ? rows.map((row) => (row.itemId === nextItem.id ? nextLine : row)) : [...rows, nextLine];
+      const recalculated = recalculateCartLine(nextLine, nextQty);
+      return existing ? rows.map((row) => (row.itemId === nextItem.id ? recalculated : row)) : [...rows, recalculated];
     });
     setItemId('');
     setBarcode('');
@@ -520,6 +554,10 @@ export function PosScreen() {
     if (defaultCashAccountId && !cashAccountId) setCashAccountId(defaultCashAccountId);
   }, [cashAccountId, customerId, defaultCashAccountId, defaultCustomerId, defaultWarehouseId, warehouseId]);
 
+  useEffect(() => {
+    if (!cartRows.length && paidAmount) setPaidAmount(0);
+  }, [cartRows.length, paidAmount]);
+
   return (
     <Stack id="pos" gap="md">
       <Group justify="space-between">
@@ -630,7 +668,7 @@ export function PosScreen() {
               <Button size="lg" loading={saleMutation.isPending} disabled={!cartRows.length} onClick={postSale}>F8 Sales</Button>
               <Button size="lg" variant="light" disabled={!cartRows.length} onClick={acceptExactCash}>F5 Cash</Button>
               <Button size="lg" variant="light" loading={saleMutation.isPending} disabled={!cartRows.length} onClick={postSale}>F6 Receipt</Button>
-              <Button size="lg" color="red" variant="light" onClick={() => setCartRows([])}>Esc Cancel</Button>
+              <Button size="lg" color="red" variant="light" onClick={clearCart}>Esc Cancel</Button>
             </SimpleGrid>
             <Card withBorder radius="md">
               <Stack gap="xs">
