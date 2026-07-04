@@ -2,12 +2,15 @@
 
 import { Alert, Badge, Button, Card, Grid, Group, Loader, NumberInput, Select, SimpleGrid, Stack, Text, TextInput, Title } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
+import { useMutation } from '@tanstack/react-query';
 import type { ColDef, ICellRendererParams } from 'ag-grid-community';
 import { useEffect, useMemo, useState } from 'react';
+import { useHotkeys } from 'react-hotkeys-hook';
 import { AgGridTable } from '../../components/tables/ag-grid-table';
-import { InventoryItem, PosTerminal } from '../../lib/api';
-import { ApiError } from '../../services/api-client';
+import { ChartAccount, InventoryItem, PosTerminal } from '../../lib/api';
+import { ApiError, erpFetch } from '../../services/api-client';
 import { useErpStore } from '../../stores/use-erp-store';
+import { useAccountingDashboard } from '../accounting/use-accounting-dashboard';
 import { useInventoryDashboard } from '../inventory/use-inventory-dashboard';
 import { usePosDashboard, useRegisterPosTerminal, useSetPosTerminalStatus } from './use-pos-dashboard';
 
@@ -26,10 +29,35 @@ interface CartLine {
 const money = (value: string | number) =>
   Number(value).toLocaleString('en-NP', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
+const todayAd = () => {
+  const now = new Date();
+  const local = new Date(now.getTime() - now.getTimezoneOffset() * 60_000);
+  return local.toISOString().slice(0, 10);
+};
+
+const nextDocumentNumber = (prefix: string, existingNumbers: string[]) => {
+  const max = existingNumbers.reduce((highest, value) => {
+    if (!value.startsWith(prefix)) return highest;
+    const sequence = Number(value.slice(prefix.length).replace(/\D/g, ''));
+    return Number.isFinite(sequence) ? Math.max(highest, sequence) : highest;
+  }, 0);
+  return `${prefix}${String(max + 1).padStart(4, '0')}`;
+};
+
+const findAccountId = (accounts: ChartAccount[], terms: string[], fallbackIndex = 0) =>
+  accounts.find((account) => {
+    const label = `${account.code} ${account.name}`.toLowerCase();
+    return terms.some((term) => label.includes(term));
+  })?.id ??
+  accounts[fallbackIndex]?.id ??
+  '';
+
 export function PosScreen() {
   const tenantId = useErpStore((state) => state.company.tenantId);
+  const fiscalYearId = useErpStore((state) => state.company.fiscalYearId);
   const { data: terminals, error, isLoading, refetch } = usePosDashboard(tenantId);
   const { data: inventory, isLoading: inventoryLoading } = useInventoryDashboard(tenantId);
+  const { data: accounting, refetch: refetchAccounting } = useAccountingDashboard(tenantId, fiscalYearId);
   const registerTerminal = useRegisterPosTerminal(tenantId);
   const terminalStatusMutation = useSetPosTerminalStatus(tenantId);
   const {
@@ -40,15 +68,65 @@ export function PosScreen() {
   } = terminalStatusMutation;
   const [terminalId, setTerminalId] = useState('WEB-POS-01');
   const [itemId, setItemId] = useState('');
+  const [customerId, setCustomerId] = useState('');
+  const [warehouseId, setWarehouseId] = useState('');
   const [barcode, setBarcode] = useState('');
   const [quantity, setQuantity] = useState(1);
   const [cartRows, setCartRows] = useState<CartLine[]>([]);
   const activeItems = useMemo(() => inventory?.items.filter((item) => item.active) ?? [], [inventory?.items]);
+  const activeWarehouses = useMemo(() => inventory?.warehouses.filter((warehouse) => warehouse.active) ?? [], [inventory?.warehouses]);
+  const customers = accounting?.customers ?? [];
+  const activeAccounts = accounting?.accounts.filter((account) => account.active) ?? [];
+  const assetAccounts = activeAccounts.filter((account) => account.type === 'ASSET');
+  const incomeAccounts = activeAccounts.filter((account) => account.type === 'INCOME');
+  const liabilityAccounts = activeAccounts.filter((account) => account.type === 'LIABILITY');
+  const defaultCustomerId = customers[0]?.id ?? '';
+  const defaultWarehouseId = activeWarehouses[0]?.id ?? '';
+  const receivableAccountId = findAccountId(assetAccounts, ['cash', 'bank', 'receivable', 'customer']);
+  const salesAccountId = findAccountId(incomeAccounts, ['sales', 'revenue']);
+  const vatPayableAccountId = findAccountId(liabilityAccounts, ['vat', 'tax']);
+  const posInvoiceNo = nextDocumentNumber('POS-', accounting?.salesInvoices.map((invoice) => invoice.invoiceNo) ?? []);
   const selectedItem = activeItems.find((item) => item.id === itemId) ?? activeItems.find((item) => item.sku.toLowerCase() === barcode.trim().toLowerCase());
   const subtotal = useMemo(() => cartRows.reduce((sum, row) => sum + row.taxable, 0), [cartRows]);
   const vatTotal = useMemo(() => cartRows.reduce((sum, row) => sum + row.vatAmount, 0), [cartRows]);
   const grandTotal = useMemo(() => cartRows.reduce((sum, row) => sum + row.total, 0), [cartRows]);
   const activeTerminals = terminals?.filter((terminal) => terminal.active).length ?? 0;
+  const saleMutation = useMutation({
+    mutationFn: () =>
+      erpFetch('/api/accounting/sales-invoices', {
+        method: 'POST',
+        body: JSON.stringify({
+          tenantId,
+          fiscalYearId,
+          customerId: customerId || defaultCustomerId,
+          invoiceNo: posInvoiceNo,
+          dateAd: todayAd(),
+          warehouseId: warehouseId || defaultWarehouseId,
+          receivableAccountId,
+          salesAccountId,
+          vatPayableAccountId,
+          items: cartRows.map((row) => ({
+            itemId: row.itemId,
+            quantity: row.quantity,
+            rate: row.rate,
+            vatRate: row.vatRate,
+          })),
+        }),
+      }),
+    onSuccess: async () => {
+      notifications.show({ color: 'teal', title: 'POS sale posted', message: `${posInvoiceNo} saved successfully` });
+      setCartRows([]);
+      await Promise.all([refetchAccounting(), refetch()]);
+    },
+    onError: (saleError) => {
+      const statusPrefix = saleError instanceof ApiError ? `HTTP ${saleError.status}: ` : '';
+      notifications.show({
+        color: 'red',
+        title: 'Unable to post POS sale',
+        message: saleError instanceof Error ? `${statusPrefix}${saleError.message}` : 'POS sale failed',
+      });
+    },
+  });
   const terminalColumns: ColDef<PosTerminal>[] = [
     { field: 'terminalId', headerName: 'Terminal ID', minWidth: 220 },
     { field: 'active', headerName: 'Active' },
@@ -142,6 +220,36 @@ export function PosScreen() {
     }
   };
 
+  const postSale = () => {
+    if (saleMutation.isPending) return;
+    if (!tenantId || !fiscalYearId) {
+      notifications.show({ color: 'yellow', title: 'Company context required', message: 'Select a company and fiscal year before posting POS sale.' });
+      return;
+    }
+    if (!cartRows.length) {
+      notifications.show({ color: 'yellow', title: 'Empty cart', message: 'Add at least one item before posting sale.' });
+      return;
+    }
+    if (!(customerId || defaultCustomerId)) {
+      notifications.show({ color: 'yellow', title: 'Customer required', message: 'Create or select a customer before posting POS sale.' });
+      return;
+    }
+    if (!(warehouseId || defaultWarehouseId)) {
+      notifications.show({ color: 'yellow', title: 'Warehouse required', message: 'Create or select a warehouse before posting POS sale.' });
+      return;
+    }
+    if (!receivableAccountId || !salesAccountId || !vatPayableAccountId) {
+      notifications.show({ color: 'yellow', title: 'Accounts required', message: 'Create cash/receivable, sales, and VAT payable accounts before posting POS sale.' });
+      return;
+    }
+    saleMutation.mutate();
+  };
+
+  useHotkeys('f8', (event) => {
+    event.preventDefault();
+    postSale();
+  });
+
   useEffect(() => {
     if (terminalStatusIsSuccess) {
       notifications.show({ color: 'teal', title: 'POS terminal updated', message: 'Terminal status changed' });
@@ -157,6 +265,11 @@ export function PosScreen() {
     });
     resetTerminalStatus();
   }, [resetTerminalStatus, terminalStatusError, terminalStatusIsError, terminalStatusIsSuccess]);
+
+  useEffect(() => {
+    if (defaultCustomerId && !customerId) setCustomerId(defaultCustomerId);
+    if (defaultWarehouseId && !warehouseId) setWarehouseId(defaultWarehouseId);
+  }, [customerId, defaultCustomerId, defaultWarehouseId, warehouseId]);
 
   return (
     <Stack id="pos" gap="md">
@@ -184,6 +297,20 @@ export function PosScreen() {
         <Grid.Col span={{ base: 12, lg: 8 }}>
           <Card withBorder radius="md">
             <Group mb="md" grow>
+              <Select
+                searchable
+                label="Customer"
+                data={customers.map((customer) => ({ value: customer.id, label: customer.name }))}
+                value={customerId || defaultCustomerId || null}
+                onChange={(value) => setCustomerId(value ?? '')}
+              />
+              <Select
+                searchable
+                label="Warehouse"
+                data={activeWarehouses.map((warehouse) => ({ value: warehouse.id, label: `${warehouse.code} - ${warehouse.name}` }))}
+                value={warehouseId || defaultWarehouseId || null}
+                onChange={(value) => setWarehouseId(value ?? '')}
+              />
               <Select
                 searchable
                 label="Item"
@@ -226,7 +353,7 @@ export function PosScreen() {
               </Stack>
             </Card>
             <SimpleGrid cols={2}>
-              <Button size="lg" disabled={!cartRows.length}>F8 Sales</Button>
+              <Button size="lg" loading={saleMutation.isPending} disabled={!cartRows.length} onClick={postSale}>F8 Sales</Button>
               <Button size="lg" variant="light">F5 Payment</Button>
               <Button size="lg" variant="light">F6 Receipt</Button>
               <Button size="lg" color="red" variant="light" onClick={() => setCartRows([])}>Esc Cancel</Button>

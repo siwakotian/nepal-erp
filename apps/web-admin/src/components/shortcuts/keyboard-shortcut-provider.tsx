@@ -10,7 +10,11 @@ export function KeyboardShortcutProvider({ children }: { children: React.ReactNo
   const setCommandPaletteOpen = useErpStore((state) => state.setCommandPaletteOpen);
   const setShortcutHelpOpen = useErpStore((state) => state.setShortcutHelpOpen);
 
-  useHotkeys('alt+s,f8', () => openWorkflow('sales'));
+  useHotkeys('alt+s', () => openWorkflow('sales'));
+  useHotkeys('f8', () => {
+    if (document.getElementById('pos')) return;
+    openWorkflow('sales');
+  });
   useHotkeys('alt+p,f9', () => openWorkflow('purchase'));
   useHotkeys('alt+r,f6', () => openWorkflow('receipt'));
   useHotkeys('alt+v,f5', () => openWorkflow('payment'));
