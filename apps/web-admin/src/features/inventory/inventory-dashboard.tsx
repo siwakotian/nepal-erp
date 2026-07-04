@@ -420,7 +420,6 @@ export function InventoryDashboard() {
     {
       headerName: 'Action',
       minWidth: 140,
-      suppressCsvExport: true,
       cellRenderer: ({ data }: ICellRendererParams<InventoryItem>) =>
         data ? (
           <Button
@@ -440,7 +439,6 @@ export function InventoryDashboard() {
     {
       headerName: 'Action',
       minWidth: 140,
-      suppressCsvExport: true,
       cellRenderer: ({ data }: ICellRendererParams<Warehouse>) =>
         data ? (
           <Button

@@ -170,7 +170,6 @@ export function PosScreen() {
     {
       headerName: 'Action',
       minWidth: 140,
-      suppressCsvExport: true,
       cellRenderer: ({ data }: ICellRendererParams<PosTerminal>) =>
         data ? (
           <Button
@@ -195,7 +194,6 @@ export function PosScreen() {
     {
       headerName: 'Action',
       minWidth: 110,
-      suppressCsvExport: true,
       cellRenderer: ({ data }: ICellRendererParams<CartLine>) =>
         data ? (
           <Button size="xs" color="red" variant="light" onClick={() => setCartRows((rows) => rows.filter((row) => row.itemId !== data.itemId))}>
