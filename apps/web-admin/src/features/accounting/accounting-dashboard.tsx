@@ -29,6 +29,7 @@ import {
   JournalRegisterEntry,
   PurchaseInvoice,
   SalesInvoice,
+  SettlementVoucher,
   TrialBalanceRow,
   VatBookRow,
 } from '../../lib/api';
@@ -163,6 +164,13 @@ const journalColumns: ColDef<JournalRegisterEntry>[] = [
   { field: 'narration', headerName: 'Narration', minWidth: 220 },
   { field: 'debit', headerName: 'Debit', type: 'numericColumn', valueFormatter: ({ value }) => money(value ?? 0) },
   { field: 'credit', headerName: 'Credit', type: 'numericColumn', valueFormatter: ({ value }) => money(value ?? 0) },
+];
+
+const settlementColumns: ColDef<SettlementVoucher>[] = [
+  { field: 'voucherNo', headerName: 'Voucher' },
+  { field: 'dateAd', headerName: 'Date A.D.', valueFormatter: ({ value }) => String(value ?? '').slice(0, 10) },
+  { field: 'amount', headerName: 'Amount', type: 'numericColumn', valueFormatter: ({ value }) => money(value ?? 0) },
+  { field: 'narration', headerName: 'Narration', minWidth: 220 },
 ];
 
 const trialColumns: ColDef<TrialBalanceRow>[] = [
@@ -805,6 +813,8 @@ export function AccountingDashboard() {
             <Tabs.Tab value="sales">Sales Register</Tabs.Tab>
             <Tabs.Tab value="purchases">Purchase Register</Tabs.Tab>
             <Tabs.Tab value="journals">Journal Register</Tabs.Tab>
+            <Tabs.Tab value="receipts">Receipts</Tabs.Tab>
+            <Tabs.Tab value="payments">Payments</Tabs.Tab>
             <Tabs.Tab value="trial">Trial Balance</Tabs.Tab>
             <Tabs.Tab value="sales-vat">VAT Sales Book</Tabs.Tab>
             <Tabs.Tab value="purchase-vat">VAT Purchase Book</Tabs.Tab>
@@ -818,6 +828,12 @@ export function AccountingDashboard() {
           </Tabs.Panel>
           <Tabs.Panel value="journals" pt="md">
             <AgGridTable rows={data?.journals ?? []} columns={journalColumns} />
+          </Tabs.Panel>
+          <Tabs.Panel value="receipts" pt="md">
+            <AgGridTable rows={data?.receipts ?? []} columns={settlementColumns} />
+          </Tabs.Panel>
+          <Tabs.Panel value="payments" pt="md">
+            <AgGridTable rows={data?.payments ?? []} columns={settlementColumns} />
           </Tabs.Panel>
           <Tabs.Panel value="trial" pt="md">
             <AgGridTable rows={data?.trialBalance ?? []} columns={trialColumns} />
