@@ -33,6 +33,7 @@ import {
   TrialBalanceRow,
   VatBookRow,
 } from '../../lib/api';
+import { openWorkflow } from '../../lib/workflow-navigation';
 import { ApiError, erpFetch } from '../../services/api-client';
 import { useErpStore } from '../../stores/use-erp-store';
 import { useAccountingDashboard } from './use-accounting-dashboard';
@@ -691,8 +692,11 @@ export function AccountingDashboard() {
           <Text c="dimmed">Voucher entry, invoicing, VAT books, ledgers, and financial reports.</Text>
         </div>
         <Group>
-          <Button variant="light">Receipt</Button>
-          <Button variant="light">Payment</Button>
+          <Button variant="light" onClick={() => openWorkflow('sales')}>Sales</Button>
+          <Button variant="light" onClick={() => openWorkflow('purchase')}>Purchase</Button>
+          <Button variant="light" onClick={() => openWorkflow('receipt')}>Receipt</Button>
+          <Button variant="light" onClick={() => openWorkflow('payment')}>Payment</Button>
+          <Button variant="light" onClick={() => openWorkflow('journal')}>Journal</Button>
           <Button onClick={() => refetch()}>Refresh</Button>
         </Group>
       </Group>
