@@ -16,8 +16,10 @@ import {
   TextInput,
   Title,
 } from '@mantine/core';
+import { notifications } from '@mantine/notifications';
 import type { ColDef } from 'ag-grid-community';
 import { SubmitHandler, useFormContext } from 'react-hook-form';
+import { useMutation } from '@tanstack/react-query';
 import { z } from 'zod';
 import { BsAdDatePicker } from '../../components/date/bs-ad-date-picker';
 import { FormShell } from '../../components/forms/form-shell';
@@ -29,6 +31,7 @@ import {
   TrialBalanceRow,
   VatBookRow,
 } from '../../lib/api';
+import { erpFetch } from '../../services/api-client';
 import { useErpStore } from '../../stores/use-erp-store';
 import { useAccountingDashboard } from './use-accounting-dashboard';
 
@@ -36,8 +39,15 @@ const invoiceSchema = z.object({
   invoiceNo: z.string().min(1, 'Invoice number is required'),
   kind: z.enum(['sales', 'purchase']),
   dateAd: z.string().min(1),
-  party: z.string().min(1),
-  item: z.string().min(1),
+  partyId: z.string().min(1),
+  itemId: z.string().min(1),
+  warehouseId: z.string().min(1),
+  receivableAccountId: z.string().optional(),
+  salesAccountId: z.string().optional(),
+  vatPayableAccountId: z.string().optional(),
+  payableAccountId: z.string().optional(),
+  purchaseAccountId: z.string().optional(),
+  vatReceivableAccountId: z.string().optional(),
   quantity: z.coerce.number().positive(),
   rate: z.coerce.number().nonnegative(),
   vatRate: z.coerce.number().nonnegative(),
@@ -124,7 +134,18 @@ const vatColumns: ColDef<VatBookRow>[] = [
 function InvoiceFields() {
   const { register, setValue, watch } = useFormContext<InvoiceFormValue>();
   const calendarMode = useErpStore((state) => state.company.calendarMode);
+  const tenantId = useErpStore((state) => state.company.tenantId);
+  const { data } = useAccountingDashboard(tenantId, useErpStore.getState().company.fiscalYearId);
   const dateAd = watch('dateAd');
+  const kind = watch('kind');
+  const activeAccounts = data?.accounts.filter((account) => account.active) ?? [];
+  const assetAccounts = activeAccounts.filter((account) => account.type === 'ASSET');
+  const liabilityAccounts = activeAccounts.filter((account) => account.type === 'LIABILITY');
+  const incomeAccounts = activeAccounts.filter((account) => account.type === 'INCOME');
+  const expenseAccounts = activeAccounts.filter((account) => account.type === 'EXPENSE');
+  const parties = kind === 'purchase' ? data?.vendors ?? [] : data?.customers ?? [];
+  const activeItems = data?.items.filter((item) => item.active) ?? [];
+  const activeWarehouses = data?.warehouses.filter((warehouse) => warehouse.active) ?? [];
 
   return (
     <Grid>
@@ -146,16 +167,64 @@ function InvoiceFields() {
         <BsAdDatePicker label="Invoice date" value={dateAd} bsValue="2083-04-01" mode={calendarMode} onChange={(next) => setValue('dateAd', next)} />
       </Grid.Col>
       <Grid.Col span={{ base: 12, sm: 4 }}>
-        <TextInput label="Customer / Vendor" {...register('party')} />
+        <Select
+          label={kind === 'purchase' ? 'Vendor' : 'Customer'}
+          data={parties.map((party) => ({ value: party.id, label: party.name }))}
+          onChange={(value) => setValue('partyId', value ?? '')}
+        />
       </Grid.Col>
       <Grid.Col span={{ base: 12, sm: 4 }}>
-        <TextInput label="Item" {...register('item')} />
+        <Select
+          label="Item"
+          data={activeItems.map((item) => ({ value: item.id, label: `${item.sku} - ${item.name}` }))}
+          onChange={(value) => setValue('itemId', value ?? '')}
+        />
+      </Grid.Col>
+      <Grid.Col span={{ base: 12, sm: 4 }}>
+        <Select
+          label="Warehouse"
+          data={activeWarehouses.map((warehouse) => ({ value: warehouse.id, label: `${warehouse.code} - ${warehouse.name}` }))}
+          onChange={(value) => setValue('warehouseId', value ?? '')}
+        />
       </Grid.Col>
       <Grid.Col span={{ base: 12, sm: 2 }}>
         <NumberInput label="Qty" min={0.001} onChange={(value) => setValue('quantity', Number(value) || 0)} />
       </Grid.Col>
       <Grid.Col span={{ base: 12, sm: 2 }}>
         <NumberInput label="Rate" min={0} onChange={(value) => setValue('rate', Number(value) || 0)} />
+      </Grid.Col>
+      <Grid.Col span={{ base: 12, sm: 2 }}>
+        <NumberInput label="VAT %" min={0} defaultValue={13} onChange={(value) => setValue('vatRate', Number(value) || 0)} />
+      </Grid.Col>
+      <Grid.Col span={{ base: 12, sm: 3 }}>
+        <Select
+          label={kind === 'purchase' ? 'Payable A/C' : 'Receivable A/C'}
+          data={(kind === 'purchase' ? liabilityAccounts : assetAccounts).map((account) => ({
+            value: account.id,
+            label: `${account.code} - ${account.name}`,
+          }))}
+          onChange={(value) => setValue(kind === 'purchase' ? 'payableAccountId' : 'receivableAccountId', value ?? '')}
+        />
+      </Grid.Col>
+      <Grid.Col span={{ base: 12, sm: 3 }}>
+        <Select
+          label={kind === 'purchase' ? 'Purchase A/C' : 'Sales A/C'}
+          data={(kind === 'purchase' ? expenseAccounts : incomeAccounts).map((account) => ({
+            value: account.id,
+            label: `${account.code} - ${account.name}`,
+          }))}
+          onChange={(value) => setValue(kind === 'purchase' ? 'purchaseAccountId' : 'salesAccountId', value ?? '')}
+        />
+      </Grid.Col>
+      <Grid.Col span={{ base: 12, sm: 3 }}>
+        <Select
+          label={kind === 'purchase' ? 'VAT Receivable A/C' : 'VAT Payable A/C'}
+          data={(kind === 'purchase' ? assetAccounts : liabilityAccounts).map((account) => ({
+            value: account.id,
+            label: `${account.code} - ${account.name}`,
+          }))}
+          onChange={(value) => setValue(kind === 'purchase' ? 'vatReceivableAccountId' : 'vatPayableAccountId', value ?? '')}
+        />
       </Grid.Col>
     </Grid>
   );
@@ -164,9 +233,14 @@ function InvoiceFields() {
 function SettlementFields() {
   const { register, setValue, watch } = useFormContext<SettlementFormValue>();
   const calendarMode = useErpStore((state) => state.company.calendarMode);
+  const tenantId = useErpStore((state) => state.company.tenantId);
+  const { data } = useAccountingDashboard(tenantId, useErpStore.getState().company.fiscalYearId);
   const activeWorkflow = useErpStore((state) => state.ui.activeWorkflow);
   const dateAd = watch('dateAd');
-  const kind = activeWorkflow === 'payment' ? 'payment' : 'receipt';
+  const kind = watch('kind') ?? (activeWorkflow === 'payment' ? 'payment' : 'receipt');
+  const activeAccounts = data?.accounts.filter((account) => account.active) ?? [];
+  const assetAccounts = activeAccounts.filter((account) => account.type === 'ASSET');
+  const liabilityAccounts = activeAccounts.filter((account) => account.type === 'LIABILITY');
 
   return (
     <Grid>
@@ -188,10 +262,21 @@ function SettlementFields() {
         <BsAdDatePicker label="Voucher date" value={dateAd} bsValue="2083-04-01" mode={calendarMode} onChange={(next) => setValue('dateAd', next)} />
       </Grid.Col>
       <Grid.Col span={{ base: 12, sm: 3 }}>
-        <TextInput label="Cash / bank A/C" {...register('cashAccount')} />
+        <Select
+          label="Cash / bank A/C"
+          data={assetAccounts.map((account) => ({ value: account.id, label: `${account.code} - ${account.name}` }))}
+          onChange={(value) => setValue('cashAccount', value ?? '')}
+        />
       </Grid.Col>
       <Grid.Col span={{ base: 12, sm: 3 }}>
-        <TextInput label={kind === 'payment' ? 'Payable A/C' : 'Receivable A/C'} {...register('partyAccount')} />
+        <Select
+          label={kind === 'payment' ? 'Payable A/C' : 'Receivable A/C'}
+          data={(kind === 'payment' ? liabilityAccounts : assetAccounts).map((account) => ({
+            value: account.id,
+            label: `${account.code} - ${account.name}`,
+          }))}
+          onChange={(value) => setValue('partyAccount', value ?? '')}
+        />
       </Grid.Col>
       <Grid.Col span={{ base: 12, sm: 2 }}>
         <NumberInput label="Amount" min={0.01} onChange={(value) => setValue('amount', Number(value) || 0)} />
@@ -206,7 +291,11 @@ function SettlementFields() {
 function JournalFields() {
   const { register, setValue, watch } = useFormContext<JournalFormValue>();
   const calendarMode = useErpStore((state) => state.company.calendarMode);
+  const tenantId = useErpStore((state) => state.company.tenantId);
+  const { data } = useAccountingDashboard(tenantId, useErpStore.getState().company.fiscalYearId);
   const dateAd = watch('dateAd');
+  const activeAccounts = data?.accounts.filter((account) => account.active) ?? [];
+  const accountOptions = activeAccounts.map((account) => ({ value: account.id, label: `${account.code} - ${account.name}` }));
 
   return (
     <Grid>
@@ -220,10 +309,10 @@ function JournalFields() {
         <NumberInput label="Amount" min={0.01} onChange={(value) => setValue('amount', Number(value) || 0)} />
       </Grid.Col>
       <Grid.Col span={{ base: 12, sm: 3 }}>
-        <TextInput label="Debit A/C" {...register('debitAccount')} />
+        <Select label="Debit A/C" data={accountOptions} onChange={(value) => setValue('debitAccount', value ?? '')} />
       </Grid.Col>
       <Grid.Col span={{ base: 12, sm: 3 }}>
-        <TextInput label="Credit A/C" {...register('creditAccount')} />
+        <Select label="Credit A/C" data={accountOptions} onChange={(value) => setValue('creditAccount', value ?? '')} />
       </Grid.Col>
       <Grid.Col span={{ base: 12, sm: 3 }}>
         <TextInput label="Narration" {...register('narration')} />
@@ -240,9 +329,97 @@ export function AccountingDashboard() {
   const fiscalYearId = useErpStore((state) => state.company.fiscalYearId);
   const activeWorkflow = useErpStore((state) => state.ui.activeWorkflow);
   const { data, error, isLoading, refetch } = useAccountingDashboard(tenantId, fiscalYearId);
-  const onSubmit: SubmitHandler<InvoiceFormValue> = () => undefined;
-  const onSettlementSubmit: SubmitHandler<SettlementFormValue> = () => undefined;
-  const onJournalSubmit: SubmitHandler<JournalFormValue> = () => undefined;
+  const postMutation = useMutation({
+    mutationFn: ({ path, body }: { path: string; body: unknown }) =>
+      erpFetch(path, { method: 'POST', body: JSON.stringify(body) }),
+    onSuccess: async () => {
+      notifications.show({ color: 'teal', title: 'Posted', message: 'Voucher posted successfully' });
+      await refetch();
+    },
+    onError: (postError) => {
+      notifications.show({
+        color: 'red',
+        title: 'Unable to post',
+        message: postError instanceof Error ? postError.message : 'Posting failed',
+      });
+    },
+  });
+  const onSubmit: SubmitHandler<InvoiceFormValue> = (values) => {
+    const common = {
+      tenantId,
+      fiscalYearId,
+      invoiceNo: values.invoiceNo,
+      dateAd: values.dateAd,
+      warehouseId: values.warehouseId,
+      items: [{ itemId: values.itemId, quantity: values.quantity, rate: values.rate, vatRate: values.vatRate }],
+    };
+    if (values.kind === 'purchase') {
+      postMutation.mutate({
+        path: '/api/accounting/purchase-invoices',
+        body: {
+          ...common,
+          vendorId: values.partyId,
+          payableAccountId: values.payableAccountId,
+          purchaseAccountId: values.purchaseAccountId,
+          vatReceivableAccountId: values.vatReceivableAccountId,
+        },
+      });
+      return;
+    }
+    postMutation.mutate({
+      path: '/api/accounting/sales-invoices',
+      body: {
+        ...common,
+        customerId: values.partyId,
+        receivableAccountId: values.receivableAccountId,
+        salesAccountId: values.salesAccountId,
+        vatPayableAccountId: values.vatPayableAccountId,
+      },
+    });
+  };
+  const onSettlementSubmit: SubmitHandler<SettlementFormValue> = (values) => {
+    postMutation.mutate({
+      path: values.kind === 'payment' ? '/api/accounting/payments' : '/api/accounting/receipts',
+      body:
+        values.kind === 'payment'
+          ? {
+              tenantId,
+              fiscalYearId,
+              voucherNo: values.voucherNo,
+              dateAd: values.dateAd,
+              amount: values.amount,
+              cashAccountId: values.cashAccount,
+              payableAccountId: values.partyAccount,
+              narration: values.narration,
+            }
+          : {
+              tenantId,
+              fiscalYearId,
+              voucherNo: values.voucherNo,
+              dateAd: values.dateAd,
+              amount: values.amount,
+              cashAccountId: values.cashAccount,
+              receivableAccountId: values.partyAccount,
+              narration: values.narration,
+            },
+    });
+  };
+  const onJournalSubmit: SubmitHandler<JournalFormValue> = (values) => {
+    postMutation.mutate({
+      path: '/api/accounting/journals',
+      body: {
+        tenantId,
+        fiscalYearId,
+        voucherNo: values.voucherNo,
+        dateAd: values.dateAd,
+        narration: values.narration,
+        lines: [
+          { debitAccountId: values.debitAccount, debit: values.amount, credit: 0, memo: values.memo },
+          { creditAccountId: values.creditAccount, debit: 0, credit: values.amount, memo: values.memo },
+        ],
+      },
+    });
+  };
 
   const salesTotal = data?.salesInvoices.reduce((sum, invoice) => sum + Number(invoice.total), 0) ?? 0;
   const purchaseTotal = data?.purchaseInvoices.reduce((sum, invoice) => sum + Number(invoice.total), 0) ?? 0;
@@ -300,7 +477,13 @@ export function AccountingDashboard() {
             rate: 0,
             vatRate: 13,
           }}
-          submitLabel={activeWorkflow === 'purchase' ? 'Post Purchase Invoice' : 'Post Sales Invoice'}
+          submitLabel={
+            postMutation.isPending
+              ? 'Posting...'
+              : activeWorkflow === 'purchase'
+                ? 'Post Purchase Invoice'
+                : 'Post Sales Invoice'
+          }
           onSubmit={onSubmit}
         >
           <InvoiceFields />
@@ -320,7 +503,9 @@ export function AccountingDashboard() {
             amount: 0,
             narration: '',
           }}
-          submitLabel={activeWorkflow === 'payment' ? 'Post Payment Voucher' : 'Post Receipt'}
+          submitLabel={
+            postMutation.isPending ? 'Posting...' : activeWorkflow === 'payment' ? 'Post Payment Voucher' : 'Post Receipt'
+          }
           onSubmit={onSettlementSubmit}
         >
           <SettlementFields />
@@ -339,7 +524,9 @@ export function AccountingDashboard() {
             narration: '',
             memo: '',
           }}
-          submitLabel={activeWorkflow === 'contra' ? 'Post Contra Voucher' : 'Post Journal Voucher'}
+          submitLabel={
+            postMutation.isPending ? 'Posting...' : activeWorkflow === 'contra' ? 'Post Contra Voucher' : 'Post Journal Voucher'
+          }
           onSubmit={onJournalSubmit}
         >
           <JournalFields />

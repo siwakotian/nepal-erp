@@ -3,16 +3,23 @@
 import { useQuery } from '@tanstack/react-query';
 import {
   ChartAccount,
+  InventoryItem,
   JournalRegisterEntry,
+  Party,
   PurchaseInvoice,
   SalesInvoice,
   TrialBalanceRow,
   VatBookRow,
+  Warehouse,
 } from '../../lib/api';
 import { erpFetch } from '../../services/api-client';
 
 export interface AccountingDashboardData {
   accounts: ChartAccount[];
+  customers: Party[];
+  vendors: Party[];
+  items: InventoryItem[];
+  warehouses: Warehouse[];
   journals: JournalRegisterEntry[];
   salesInvoices: SalesInvoice[];
   purchaseInvoices: PurchaseInvoice[];
@@ -34,9 +41,25 @@ export function useAccountingDashboard(tenantId: string, fiscalYearId: string) {
     queryKey: ['accounting-dashboard', tenantId, fiscalYearId],
     enabled: Boolean(tenantId),
     queryFn: async (): Promise<AccountingDashboardData> => {
-      const [accounts, journals, salesInvoices, purchaseInvoices, salesVatBook, purchaseVatBook, trialBalance] =
+      const [
+        accounts,
+        customers,
+        vendors,
+        items,
+        warehouses,
+        journals,
+        salesInvoices,
+        purchaseInvoices,
+        salesVatBook,
+        purchaseVatBook,
+        trialBalance,
+      ] =
         await Promise.all([
           erpFetch<ChartAccount[]>(`/api/accounting/chart-of-accounts?${tenantQuery(tenantId)}`),
+          erpFetch<Party[]>(`/api/accounting/customers?${tenantQuery(tenantId)}`),
+          erpFetch<Party[]>(`/api/accounting/vendors?${tenantQuery(tenantId)}`),
+          erpFetch<InventoryItem[]>(`/api/inventory/items?${tenantQuery(tenantId)}`),
+          erpFetch<Warehouse[]>(`/api/inventory/warehouses?${tenantQuery(tenantId)}`),
           erpFetch<JournalRegisterEntry[]>(
             `/api/accounting/journals?${fiscalYearId ? fiscalQuery(tenantId, fiscalYearId) : tenantQuery(tenantId)}`,
           ),
@@ -51,6 +74,10 @@ export function useAccountingDashboard(tenantId: string, fiscalYearId: string) {
 
       return {
         accounts,
+        customers,
+        vendors,
+        items,
+        warehouses,
         journals,
         salesInvoices,
         purchaseInvoices,
