@@ -16,8 +16,16 @@ export function KeyboardShortcutProvider({ children }: { children: React.ReactNo
     openWorkflow('sales');
   });
   useHotkeys('alt+p,f9', () => openWorkflow('purchase'));
-  useHotkeys('alt+r,f6', () => openWorkflow('receipt'));
-  useHotkeys('alt+v,f5', () => openWorkflow('payment'));
+  useHotkeys('alt+r', () => openWorkflow('receipt'));
+  useHotkeys('f6', () => {
+    if (document.getElementById('pos')) return;
+    openWorkflow('receipt');
+  });
+  useHotkeys('alt+v', () => openWorkflow('payment'));
+  useHotkeys('f5', () => {
+    if (document.getElementById('pos')) return;
+    openWorkflow('payment');
+  });
   useHotkeys('alt+j,f7', () => openWorkflow('journal'));
   useHotkeys('f2', () => openWorkflow('accounting'));
   useHotkeys('f4', () => openWorkflow('contra'));

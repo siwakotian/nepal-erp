@@ -70,8 +70,10 @@ export function PosScreen() {
   const [itemId, setItemId] = useState('');
   const [customerId, setCustomerId] = useState('');
   const [warehouseId, setWarehouseId] = useState('');
+  const [cashAccountId, setCashAccountId] = useState('');
   const [barcode, setBarcode] = useState('');
   const [quantity, setQuantity] = useState(1);
+  const [paidAmount, setPaidAmount] = useState(0);
   const [cartRows, setCartRows] = useState<CartLine[]>([]);
   const activeItems = useMemo(() => inventory?.items.filter((item) => item.active) ?? [], [inventory?.items]);
   const activeWarehouses = useMemo(() => inventory?.warehouses.filter((warehouse) => warehouse.active) ?? [], [inventory?.warehouses]);
@@ -80,20 +82,29 @@ export function PosScreen() {
   const assetAccounts = activeAccounts.filter((account) => account.type === 'ASSET');
   const incomeAccounts = activeAccounts.filter((account) => account.type === 'INCOME');
   const liabilityAccounts = activeAccounts.filter((account) => account.type === 'LIABILITY');
+  const cashAccounts = assetAccounts.filter((account) => {
+    const label = `${account.code} ${account.name}`.toLowerCase();
+    return ['cash', 'bank', 'wallet'].some((term) => label.includes(term));
+  });
   const defaultCustomerId = customers[0]?.id ?? '';
   const defaultWarehouseId = activeWarehouses[0]?.id ?? '';
-  const receivableAccountId = findAccountId(assetAccounts, ['cash', 'bank', 'receivable', 'customer']);
+  const receivableAccountId = findAccountId(assetAccounts, ['receivable', 'customer', 'debtor']);
+  const defaultCashAccountId = findAccountId(cashAccounts.length ? cashAccounts : assetAccounts, ['cash', 'bank', 'wallet']);
   const salesAccountId = findAccountId(incomeAccounts, ['sales', 'revenue']);
   const vatPayableAccountId = findAccountId(liabilityAccounts, ['vat', 'tax']);
   const posInvoiceNo = nextDocumentNumber('POS-', accounting?.salesInvoices.map((invoice) => invoice.invoiceNo) ?? []);
+  const posReceiptNo = nextDocumentNumber('POS-RCPT-', accounting?.receipts.map((receipt) => receipt.voucherNo) ?? []);
   const selectedItem = activeItems.find((item) => item.id === itemId) ?? activeItems.find((item) => item.sku.toLowerCase() === barcode.trim().toLowerCase());
   const subtotal = useMemo(() => cartRows.reduce((sum, row) => sum + row.taxable, 0), [cartRows]);
   const vatTotal = useMemo(() => cartRows.reduce((sum, row) => sum + row.vatAmount, 0), [cartRows]);
   const grandTotal = useMemo(() => cartRows.reduce((sum, row) => sum + row.total, 0), [cartRows]);
+  const receiptAmount = Math.min(Math.max(Number(paidAmount) || 0, 0), grandTotal);
+  const changeDue = Math.max((Number(paidAmount) || 0) - grandTotal, 0);
+  const balanceDue = Math.max(grandTotal - (Number(paidAmount) || 0), 0);
   const activeTerminals = terminals?.filter((terminal) => terminal.active).length ?? 0;
   const saleMutation = useMutation({
-    mutationFn: () =>
-      erpFetch('/api/accounting/sales-invoices', {
+    mutationFn: async () => {
+      const invoice = await erpFetch('/api/accounting/sales-invoices', {
         method: 'POST',
         body: JSON.stringify({
           tenantId,
@@ -112,10 +123,34 @@ export function PosScreen() {
             vatRate: row.vatRate,
           })),
         }),
-      }),
-    onSuccess: async () => {
-      notifications.show({ color: 'teal', title: 'POS sale posted', message: `${posInvoiceNo} saved successfully` });
+      });
+
+      if (receiptAmount > 0) {
+        await erpFetch('/api/accounting/receipts', {
+          method: 'POST',
+          body: JSON.stringify({
+            tenantId,
+            fiscalYearId,
+            voucherNo: posReceiptNo,
+            dateAd: todayAd(),
+            amount: receiptAmount,
+            cashAccountId: cashAccountId || defaultCashAccountId,
+            receivableAccountId,
+            narration: `POS receipt for ${posInvoiceNo}`,
+          }),
+        });
+      }
+
+      return { invoice, receiptPosted: receiptAmount > 0 };
+    },
+    onSuccess: async ({ receiptPosted }) => {
+      notifications.show({
+        color: 'teal',
+        title: 'POS sale posted',
+        message: receiptPosted ? `${posInvoiceNo} saved with receipt ${posReceiptNo}` : `${posInvoiceNo} saved on credit`,
+      });
       setCartRows([]);
+      setPaidAmount(0);
       await Promise.all([refetchAccounting(), refetch()]);
     },
     onError: (saleError) => {
@@ -242,8 +277,24 @@ export function PosScreen() {
       notifications.show({ color: 'yellow', title: 'Accounts required', message: 'Create cash/receivable, sales, and VAT payable accounts before posting POS sale.' });
       return;
     }
+    if (receiptAmount > 0 && !(cashAccountId || defaultCashAccountId)) {
+      notifications.show({ color: 'yellow', title: 'Cash account required', message: 'Select a cash or bank account before receiving payment.' });
+      return;
+    }
     saleMutation.mutate();
   };
+
+  const acceptExactCash = () => setPaidAmount(Number(grandTotal.toFixed(2)));
+
+  useHotkeys('f5', (event) => {
+    event.preventDefault();
+    acceptExactCash();
+  });
+
+  useHotkeys('f6', (event) => {
+    event.preventDefault();
+    postSale();
+  });
 
   useHotkeys('f8', (event) => {
     event.preventDefault();
@@ -269,7 +320,8 @@ export function PosScreen() {
   useEffect(() => {
     if (defaultCustomerId && !customerId) setCustomerId(defaultCustomerId);
     if (defaultWarehouseId && !warehouseId) setWarehouseId(defaultWarehouseId);
-  }, [customerId, defaultCustomerId, defaultWarehouseId, warehouseId]);
+    if (defaultCashAccountId && !cashAccountId) setCashAccountId(defaultCashAccountId);
+  }, [cashAccountId, customerId, defaultCashAccountId, defaultCustomerId, defaultWarehouseId, warehouseId]);
 
   return (
     <Stack id="pos" gap="md">
@@ -343,6 +395,31 @@ export function PosScreen() {
               <Title order={4}>NPR {money(vatTotal)}</Title>
               <Text c="dimmed">Grand Total</Text>
               <Title order={1}>NPR {money(grandTotal)}</Title>
+              <Stack mt="md" gap="xs">
+                <Select
+                  searchable
+                  label="Cash / Bank A/C"
+                  data={(cashAccounts.length ? cashAccounts : assetAccounts).map((account) => ({
+                    value: account.id,
+                    label: `${account.code} - ${account.name}`,
+                  }))}
+                  value={cashAccountId || defaultCashAccountId || null}
+                  onChange={(value) => setCashAccountId(value ?? '')}
+                />
+                <NumberInput label="Paid amount" min={0} value={paidAmount} onChange={(value) => setPaidAmount(Number(value) || 0)} />
+                <Group justify="space-between">
+                  <Text size="sm" c="dimmed">Receipt</Text>
+                  <Text size="sm" fw={700}>NPR {money(receiptAmount)}</Text>
+                </Group>
+                <Group justify="space-between">
+                  <Text size="sm" c="dimmed">Change</Text>
+                  <Text size="sm" fw={700} c={changeDue > 0 ? 'teal' : undefined}>NPR {money(changeDue)}</Text>
+                </Group>
+                <Group justify="space-between">
+                  <Text size="sm" c="dimmed">Balance</Text>
+                  <Text size="sm" fw={700} c={balanceDue > 0 ? 'red' : 'teal'}>NPR {money(balanceDue)}</Text>
+                </Group>
+              </Stack>
             </Card>
             <Card withBorder radius="md">
               <Stack>
@@ -354,8 +431,8 @@ export function PosScreen() {
             </Card>
             <SimpleGrid cols={2}>
               <Button size="lg" loading={saleMutation.isPending} disabled={!cartRows.length} onClick={postSale}>F8 Sales</Button>
-              <Button size="lg" variant="light">F5 Payment</Button>
-              <Button size="lg" variant="light">F6 Receipt</Button>
+              <Button size="lg" variant="light" disabled={!cartRows.length} onClick={acceptExactCash}>F5 Cash</Button>
+              <Button size="lg" variant="light" loading={saleMutation.isPending} disabled={!cartRows.length} onClick={postSale}>F6 Receipt</Button>
               <Button size="lg" color="red" variant="light" onClick={() => setCartRows([])}>Esc Cancel</Button>
             </SimpleGrid>
           </Stack>
