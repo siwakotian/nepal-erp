@@ -139,6 +139,7 @@ export function PosScreen() {
   const [lastReceipt, setLastReceipt] = useState<LastReceipt | null>(null);
   const [heldCarts, setHeldCarts] = useState<HeldCart[]>([]);
   const [selectedHeldCartId, setSelectedHeldCartId] = useState('');
+  const [selectedPosBillId, setSelectedPosBillId] = useState('');
   const activeItems = useMemo(() => inventory?.items.filter((item) => item.active) ?? [], [inventory?.items]);
   const activeWarehouses = useMemo(() => inventory?.warehouses.filter((warehouse) => warehouse.active) ?? [], [inventory?.warehouses]);
   const customers = accounting?.customers ?? [];
@@ -186,6 +187,7 @@ export function PosScreen() {
   const todaySalesTotal = todayPosInvoices.reduce((sum, invoice) => sum + Number(invoice.total), 0);
   const todayReceiptTotal = todayPosReceipts.reduce((sum, receipt) => sum + Number(receipt.amount), 0);
   const todayCreditTotal = Math.max(todaySalesTotal - todayReceiptTotal, 0);
+  const selectedPosBill = todayPosInvoices.find((invoice) => invoice.id === selectedPosBillId);
   const activeTerminals = terminals?.filter((terminal) => terminal.active).length ?? 0;
   const availableStockByItem = useMemo(() => {
     const balances = new Map<string, number>();
@@ -497,15 +499,14 @@ export function PosScreen() {
     notifications.show({ color: 'teal', title: 'Held cart removed', message: 'Selected held cart was discarded.' });
   };
 
-  const printLastReceipt = () => {
-    if (!lastReceipt) return;
+  const printReceiptDocument = (receipt: LastReceipt) => {
     const receiptWindow = window.open('', 'pos-receipt', 'width=420,height=680');
     if (!receiptWindow) {
       notifications.show({ color: 'yellow', title: 'Print blocked', message: 'Allow popups to print the POS receipt.' });
       return;
     }
 
-    const rows = lastReceipt.lines
+    const rows = receipt.lines
       .map(
         (line) => `
           <tr>
@@ -521,7 +522,7 @@ export function PosScreen() {
       <!doctype html>
       <html>
         <head>
-          <title>${escapeHtml(lastReceipt.invoiceNo)}</title>
+          <title>${escapeHtml(receipt.invoiceNo)}</title>
           <style>
             body { font-family: Arial, sans-serif; margin: 16px; color: #111827; }
             h1 { font-size: 18px; margin: 0 0 4px; text-align: center; }
@@ -536,24 +537,24 @@ export function PosScreen() {
         </head>
         <body>
           <h1>Nepal ERP</h1>
-          <div class="meta">Invoice: ${escapeHtml(lastReceipt.invoiceNo)}</div>
-          ${lastReceipt.receiptNo ? `<div class="meta">Receipt: ${escapeHtml(lastReceipt.receiptNo)}</div>` : ''}
-          <div class="meta">Date: ${escapeHtml(lastReceipt.dateAd)}</div>
-          <div class="meta">Customer: ${escapeHtml(lastReceipt.customerName)}</div>
-          <div class="meta">Terminal: ${escapeHtml(lastReceipt.terminalId)}</div>
+          <div class="meta">Invoice: ${escapeHtml(receipt.invoiceNo)}</div>
+          ${receipt.receiptNo ? `<div class="meta">Receipt: ${escapeHtml(receipt.receiptNo)}</div>` : ''}
+          <div class="meta">Date: ${escapeHtml(receipt.dateAd)}</div>
+          <div class="meta">Customer: ${escapeHtml(receipt.customerName)}</div>
+          <div class="meta">Terminal: ${escapeHtml(receipt.terminalId)}</div>
           <table>
             <thead>
               <tr><th>Item</th><th class="right">Rate</th><th class="right">Amount</th></tr>
             </thead>
             <tbody>${rows}</tbody>
             <tfoot>
-              <tr><td colspan="2">Taxable</td><td class="right">${money(lastReceipt.subtotal)}</td></tr>
-              <tr><td colspan="2">VAT</td><td class="right">${money(lastReceipt.vatTotal)}</td></tr>
-              <tr class="total"><td colspan="2">Grand Total</td><td class="right">NPR ${money(lastReceipt.grandTotal)}</td></tr>
-              <tr><td colspan="2">Paid</td><td class="right">${money(lastReceipt.paidAmount)}</td></tr>
-              <tr><td colspan="2">Receipt</td><td class="right">${money(lastReceipt.receiptAmount)}</td></tr>
-              <tr><td colspan="2">Change</td><td class="right">${money(lastReceipt.changeDue)}</td></tr>
-              <tr><td colspan="2">Balance</td><td class="right">${money(lastReceipt.balanceDue)}</td></tr>
+              <tr><td colspan="2">Taxable</td><td class="right">${money(receipt.subtotal)}</td></tr>
+              <tr><td colspan="2">VAT</td><td class="right">${money(receipt.vatTotal)}</td></tr>
+              <tr class="total"><td colspan="2">Grand Total</td><td class="right">NPR ${money(receipt.grandTotal)}</td></tr>
+              <tr><td colspan="2">Paid</td><td class="right">${money(receipt.paidAmount)}</td></tr>
+              <tr><td colspan="2">Receipt</td><td class="right">${money(receipt.receiptAmount)}</td></tr>
+              <tr><td colspan="2">Change</td><td class="right">${money(receipt.changeDue)}</td></tr>
+              <tr><td colspan="2">Balance</td><td class="right">${money(receipt.balanceDue)}</td></tr>
             </tfoot>
           </table>
           <div class="footer">Thank you</div>
@@ -562,6 +563,56 @@ export function PosScreen() {
       </html>
     `);
     receiptWindow.document.close();
+  };
+
+  const printLastReceipt = () => {
+    if (!lastReceipt) return;
+    printReceiptDocument(lastReceipt);
+  };
+
+  const reprintSelectedPosBill = () => {
+    if (!selectedPosBill) {
+      notifications.show({ color: 'yellow', title: 'POS bill required', message: 'Select a POS bill to reprint.' });
+      return;
+    }
+
+    const matchingReceipt = todayPosReceipts.find((receipt) => receipt.narration?.includes(selectedPosBill.invoiceNo));
+    const receiptTotal = Number(matchingReceipt?.amount ?? 0);
+    const receiptLines = selectedPosBill.items.map((line) => {
+      const quantityValue = Number(line.quantity) || 0;
+      const rateValue = Number(line.rate) || 0;
+      const vatRateValue = Number(line.vatRate) || 0;
+      const taxable = quantityValue * rateValue;
+      const vatAmount = (taxable * vatRateValue) / 100;
+      return {
+        itemId: line.item.id,
+        sku: line.item.sku,
+        name: line.item.name,
+        quantity: quantityValue,
+        rate: rateValue,
+        vatRate: vatRateValue,
+        taxable,
+        vatAmount,
+        total: taxable + vatAmount,
+      };
+    });
+    const receipt: LastReceipt = {
+      invoiceNo: selectedPosBill.invoiceNo,
+      receiptNo: matchingReceipt?.voucherNo,
+      dateAd: String(selectedPosBill.dateAd).slice(0, 10),
+      customerName: selectedPosBill.customer?.name ?? 'Walk-in Customer',
+      terminalId: terminalId.trim() || 'WEB-POS-01',
+      lines: receiptLines,
+      subtotal: Number(selectedPosBill.subtotal) || 0,
+      vatTotal: Number(selectedPosBill.vatAmount) || 0,
+      grandTotal: Number(selectedPosBill.total) || 0,
+      paidAmount: receiptTotal,
+      receiptAmount: receiptTotal,
+      changeDue: 0,
+      balanceDue: Math.max((Number(selectedPosBill.total) || 0) - receiptTotal, 0),
+    };
+    setLastReceipt(receipt);
+    printReceiptDocument(receipt);
   };
 
   const printShiftSummary = () => {
@@ -774,6 +825,22 @@ export function PosScreen() {
                 <Text size="sm" c="dimmed">Posted POS invoices for the active counter date.</Text>
               </div>
               <Badge variant="light">{todayPosInvoices.length}</Badge>
+            </Group>
+            <Group mb="md" align="end">
+              <Select
+                searchable
+                label="Reprint bill"
+                placeholder="Select POS invoice"
+                data={todayPosInvoices.map((invoice) => ({
+                  value: invoice.id,
+                  label: `${invoice.invoiceNo} - ${invoice.customer?.name ?? 'Walk-in'} - NPR ${money(invoice.total)}`,
+                }))}
+                value={selectedPosBillId || null}
+                onChange={(value) => setSelectedPosBillId(value ?? '')}
+              />
+              <Button variant="light" disabled={!selectedPosBillId} onClick={reprintSelectedPosBill}>
+                Reprint
+              </Button>
             </Group>
             <AgGridTable
               rows={todayPosInvoices}
