@@ -15,6 +15,9 @@ const workflowTargets: Record<string, { targetId: string; label: string }> = {
   reports: { targetId: 'reports', label: 'Reports' },
   inventory: { targetId: 'inventory', label: 'Inventory' },
   pos: { targetId: 'pos', label: 'POS' },
+  'pos-bills': { targetId: 'pos-bills-register', label: 'POS Bills' },
+  'pos-stock': { targetId: 'pos-stock-register', label: 'POS Stock' },
+  'pos-shift': { targetId: 'pos-shift-summary', label: 'POS Shift Summary' },
 };
 
 export function openWorkflow(workflow: string) {

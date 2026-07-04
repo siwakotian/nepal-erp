@@ -13,6 +13,9 @@ const commands: CommandPaletteItem[] = [
   { id: 'payment', label: 'Post Payment Voucher', shortcut: 'Alt + V', module: 'accounting' },
   { id: 'journal', label: 'Post Journal Voucher', shortcut: 'Alt + J', module: 'accounting' },
   { id: 'pos', label: 'Open POS Screen', shortcut: 'F8', module: 'pos' },
+  { id: 'pos-bills', label: 'Open POS Bills', shortcut: '', module: 'pos' },
+  { id: 'pos-stock', label: 'Open POS Stock', shortcut: '', module: 'pos' },
+  { id: 'pos-shift', label: 'Open POS Shift Summary', shortcut: 'Alt + Z', module: 'pos' },
   { id: 'inventory', label: 'Open Inventory', shortcut: '', module: 'inventory' },
   { id: 'reports', label: 'Open Reports', shortcut: '', module: 'reports' },
 ];

@@ -853,7 +853,7 @@ export function PosScreen() {
             ) : null}
             <AgGridTable rows={cartRows} columns={cartColumns} height={320} />
           </Card>
-          <Card withBorder radius="md" mt="md">
+          <Card id="pos-bills-register" withBorder radius="md" mt="md">
             <Group justify="space-between" mb="md">
               <div>
                 <Title order={3}>Today POS Bills</Title>
@@ -884,7 +884,7 @@ export function PosScreen() {
               exportFileName={`pos-bills-${currentDateAd}.csv`}
             />
           </Card>
-          <Card withBorder radius="md" mt="md">
+          <Card id="pos-stock-register" withBorder radius="md" mt="md">
             <Group justify="space-between" mb="md">
               <div>
                 <Title order={3}>Available Stock</Title>
@@ -919,7 +919,7 @@ export function PosScreen() {
         </Grid.Col>
         <Grid.Col span={{ base: 12, lg: 4 }}>
           <Stack>
-            <Card withBorder radius="md">
+            <Card id="pos-shift-summary" withBorder radius="md">
               <Text c="dimmed">Taxable</Text>
               <Title order={4}>NPR {money(subtotal)}</Title>
               <Text c="dimmed" mt="sm">VAT</Text>
