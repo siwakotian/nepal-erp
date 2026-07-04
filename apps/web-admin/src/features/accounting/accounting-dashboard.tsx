@@ -140,6 +140,7 @@ function InvoiceFields() {
 export function AccountingDashboard() {
   const tenantId = useErpStore((state) => state.company.tenantId);
   const fiscalYearId = useErpStore((state) => state.company.fiscalYearId);
+  const activeWorkflow = useErpStore((state) => state.ui.activeWorkflow);
   const { data, error, isLoading, refetch } = useAccountingDashboard(tenantId, fiscalYearId);
   const onSubmit: SubmitHandler<InvoiceFormValue> = () => undefined;
 
@@ -185,14 +186,26 @@ export function AccountingDashboard() {
         </Card>
       </SimpleGrid>
 
-      <FormShell
-        schema={invoiceSchema}
-        defaultValues={{ invoiceNo: '', kind: 'sales', dateAd: '2026-07-17', party: '', item: '', quantity: 1, rate: 0, vatRate: 13 }}
-        submitLabel="Post Invoice"
-        onSubmit={onSubmit}
-      >
-        <InvoiceFields />
-      </FormShell>
+      <div id="invoice-workflow">
+        <FormShell
+          key={activeWorkflow === 'purchase' ? 'purchase-invoice' : 'sales-invoice'}
+          schema={invoiceSchema}
+          defaultValues={{
+            invoiceNo: '',
+            kind: activeWorkflow === 'purchase' ? 'purchase' : 'sales',
+            dateAd: '2026-07-17',
+            party: '',
+            item: '',
+            quantity: 1,
+            rate: 0,
+            vatRate: 13,
+          }}
+          submitLabel={activeWorkflow === 'purchase' ? 'Post Purchase Invoice' : 'Post Sales Invoice'}
+          onSubmit={onSubmit}
+        >
+          <InvoiceFields />
+        </FormShell>
+      </div>
 
       <Card withBorder radius="md" id="reports">
         <Group justify="space-between" mb="md">

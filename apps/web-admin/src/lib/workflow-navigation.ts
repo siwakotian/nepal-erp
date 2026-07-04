@@ -1,0 +1,30 @@
+'use client';
+
+import { notifications } from '@mantine/notifications';
+import { useErpStore } from '../stores/use-erp-store';
+
+const workflowTargets: Record<string, { targetId: string; label: string }> = {
+  'developer-panel': { targetId: 'developer-panel', label: 'Developer Panel' },
+  accounting: { targetId: 'accounting', label: 'Accounting' },
+  sales: { targetId: 'invoice-workflow', label: 'Sales Invoice' },
+  purchase: { targetId: 'invoice-workflow', label: 'Purchase Invoice' },
+  receipt: { targetId: 'accounting', label: 'Receipt' },
+  payment: { targetId: 'accounting', label: 'Payment Voucher' },
+  journal: { targetId: 'accounting', label: 'Journal Voucher' },
+  contra: { targetId: 'accounting', label: 'Contra Voucher' },
+  reports: { targetId: 'reports', label: 'Reports' },
+  inventory: { targetId: 'inventory', label: 'Inventory' },
+  pos: { targetId: 'pos', label: 'POS' },
+};
+
+export function openWorkflow(workflow: string) {
+  const next = workflowTargets[workflow] ?? workflowTargets['developer-panel'];
+  useErpStore.getState().setActiveWorkflow(workflow);
+  useErpStore.getState().setCommandPaletteOpen(false);
+
+  window.requestAnimationFrame(() => {
+    document.getElementById(next.targetId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+
+  notifications.show({ title: 'Workflow', message: `${next.label} ready` });
+}

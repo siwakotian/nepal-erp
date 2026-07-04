@@ -2,6 +2,7 @@
 
 import { Modal, NavLink, Stack, TextInput } from '@mantine/core';
 import { useMemo, useState } from 'react';
+import { openWorkflow } from '../../lib/workflow-navigation';
 import { useErpStore } from '../../stores/use-erp-store';
 import { CommandPaletteItem } from '../../types/erp';
 
@@ -12,6 +13,8 @@ const commands: CommandPaletteItem[] = [
   { id: 'payment', label: 'Post Payment Voucher', shortcut: 'Alt + V', module: 'accounting' },
   { id: 'journal', label: 'Post Journal Voucher', shortcut: 'Alt + J', module: 'accounting' },
   { id: 'pos', label: 'Open POS Screen', shortcut: 'F8', module: 'pos' },
+  { id: 'inventory', label: 'Open Inventory', shortcut: '', module: 'inventory' },
+  { id: 'reports', label: 'Open Reports', shortcut: '', module: 'reports' },
 ];
 
 export function CommandPalette() {
@@ -28,7 +31,7 @@ export function CommandPalette() {
       <Stack>
         <TextInput autoFocus placeholder="Search workflow, report, voucher..." value={search} onChange={(event) => setSearch(event.currentTarget.value)} />
         {filtered.map((command) => (
-          <NavLink key={command.id} label={command.label} description={command.shortcut} onClick={() => setOpen(false)} />
+          <NavLink key={command.id} label={command.label} description={command.shortcut} onClick={() => openWorkflow(command.id)} />
         ))}
       </Stack>
     </Modal>

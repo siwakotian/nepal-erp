@@ -1,7 +1,7 @@
 'use client';
 
-import { notifications } from '@mantine/notifications';
 import { useHotkeys } from 'react-hotkeys-hook';
+import { openWorkflow } from '../../lib/workflow-navigation';
 import { useErpStore } from '../../stores/use-erp-store';
 import { CommandPalette } from './command-palette';
 import { ShortcutHelpModal } from './shortcut-help-modal';
@@ -10,19 +10,17 @@ export function KeyboardShortcutProvider({ children }: { children: React.ReactNo
   const setCommandPaletteOpen = useErpStore((state) => state.setCommandPaletteOpen);
   const setShortcutHelpOpen = useErpStore((state) => state.setShortcutHelpOpen);
 
-  const announce = (message: string) => notifications.show({ title: 'Shortcut', message });
-
-  useHotkeys('alt+s,f8', () => announce('Sales invoice workflow ready'));
-  useHotkeys('alt+p,f9', () => announce('Purchase invoice workflow ready'));
-  useHotkeys('alt+r,f6', () => announce('Receipt workflow ready'));
-  useHotkeys('alt+v,f5', () => announce('Payment voucher workflow ready'));
-  useHotkeys('alt+j,f7', () => announce('Journal voucher workflow ready'));
-  useHotkeys('f2', () => announce('Change date'));
-  useHotkeys('f4', () => announce('Contra voucher'));
-  useHotkeys('ctrl+enter', () => announce('Save current form'));
+  useHotkeys('alt+s,f8', () => openWorkflow('sales'));
+  useHotkeys('alt+p,f9', () => openWorkflow('purchase'));
+  useHotkeys('alt+r,f6', () => openWorkflow('receipt'));
+  useHotkeys('alt+v,f5', () => openWorkflow('payment'));
+  useHotkeys('alt+j,f7', () => openWorkflow('journal'));
+  useHotkeys('f2', () => openWorkflow('accounting'));
+  useHotkeys('f4', () => openWorkflow('contra'));
+  useHotkeys('ctrl+enter', () => openWorkflow(useErpStore.getState().ui.activeWorkflow));
   useHotkeys('ctrl+f', (event) => {
     event.preventDefault();
-    announce('Search');
+    openWorkflow('reports');
   });
   useHotkeys('ctrl+k', (event) => {
     event.preventDefault();

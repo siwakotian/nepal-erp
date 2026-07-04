@@ -19,6 +19,7 @@ interface UiPreferences {
   sidebarCollapsed: boolean;
   shortcutHelpOpen: boolean;
   commandPaletteOpen: boolean;
+  activeWorkflow: string;
 }
 
 interface ErpState {
@@ -37,6 +38,7 @@ interface ErpState {
   toggleColorScheme: () => void;
   setShortcutHelpOpen: (open: boolean) => void;
   setCommandPaletteOpen: (open: boolean) => void;
+  setActiveWorkflow: (workflow: string) => void;
 }
 
 const defaultCompany: CompanyContext = {
@@ -65,6 +67,7 @@ export const useErpStore = create<ErpState>()(
         sidebarCollapsed: false,
         shortcutHelpOpen: false,
         commandPaletteOpen: false,
+        activeWorkflow: 'developer-panel',
       },
       shortcuts: {
         salesInvoice: 'alt+s',
@@ -96,6 +99,7 @@ export const useErpStore = create<ErpState>()(
         })),
       setShortcutHelpOpen: (shortcutHelpOpen) => set((state) => ({ ui: { ...state.ui, shortcutHelpOpen } })),
       setCommandPaletteOpen: (commandPaletteOpen) => set((state) => ({ ui: { ...state.ui, commandPaletteOpen } })),
+      setActiveWorkflow: (activeWorkflow) => set((state) => ({ ui: { ...state.ui, activeWorkflow } })),
     }),
     { name: 'nepal-erp-ui' },
   ),
