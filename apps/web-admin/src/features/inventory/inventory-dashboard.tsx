@@ -10,6 +10,12 @@ import { useInventoryDashboard } from './use-inventory-dashboard';
 const money = (value: string | number) =>
   Number(value).toLocaleString('en-NP', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
+const todayAd = () => {
+  const now = new Date();
+  const local = new Date(now.getTime() - now.getTimezoneOffset() * 60_000);
+  return local.toISOString().slice(0, 10);
+};
+
 const itemColumns: ColDef<InventoryItem>[] = [
   { field: 'sku', headerName: 'SKU' },
   { field: 'name', headerName: 'Item', minWidth: 220 },
@@ -60,6 +66,7 @@ export function InventoryDashboard() {
   const stockValue = data?.stockValuation.reduce((sum, row) => sum + row.value, 0) ?? 0;
   const activeItems = data?.items.filter((item) => item.active).length ?? 0;
   const activeWarehouses = data?.warehouses.filter((warehouse) => warehouse.active).length ?? 0;
+  const reportFileName = (report: string) => `nepal-erp-${report}-${todayAd()}.csv`;
 
   return (
     <Stack id="inventory" gap="md">
@@ -115,19 +122,19 @@ export function InventoryDashboard() {
           </Tabs.List>
 
           <Tabs.Panel value="stock-report" pt="md">
-            <AgGridTable rows={data?.warehouseStock ?? []} columns={warehouseStockColumns} />
+            <AgGridTable rows={data?.warehouseStock ?? []} columns={warehouseStockColumns} exportFileName={reportFileName('stock-report')} />
           </Tabs.Panel>
           <Tabs.Panel value="movement" pt="md">
-            <AgGridTable rows={data?.stockMovements ?? []} columns={movementColumns} />
+            <AgGridTable rows={data?.stockMovements ?? []} columns={movementColumns} exportFileName={reportFileName('inventory-movement')} />
           </Tabs.Panel>
           <Tabs.Panel value="valuation" pt="md">
-            <AgGridTable rows={data?.stockValuation ?? []} columns={valuationColumns} />
+            <AgGridTable rows={data?.stockValuation ?? []} columns={valuationColumns} exportFileName={reportFileName('stock-valuation')} />
           </Tabs.Panel>
           <Tabs.Panel value="items" pt="md">
-            <AgGridTable rows={data?.items ?? []} columns={itemColumns} />
+            <AgGridTable rows={data?.items ?? []} columns={itemColumns} exportFileName={reportFileName('items')} />
           </Tabs.Panel>
           <Tabs.Panel value="warehouses" pt="md">
-            <AgGridTable rows={data?.warehouses ?? []} columns={warehouseColumns} />
+            <AgGridTable rows={data?.warehouses ?? []} columns={warehouseColumns} exportFileName={reportFileName('warehouses')} />
           </Tabs.Panel>
         </Tabs>
       </Card>
