@@ -13,7 +13,7 @@ import {
   useMantineColorScheme,
 } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
-import { Building2, Command, Moon, PanelLeft, ReceiptText, Sun, Warehouse } from 'lucide-react';
+import { Building2, Command, LogOut, Moon, PanelLeft, ReceiptText, Sun, Warehouse } from 'lucide-react';
 import { useErpStore } from '../../stores/use-erp-store';
 
 const nav = [
@@ -27,6 +27,8 @@ const nav = [
 export function ErpShell({ children }: { children: React.ReactNode }) {
   const [opened, { toggle }] = useDisclosure();
   const company = useErpStore((state) => state.company);
+  const auth = useErpStore((state) => state.auth);
+  const logout = useErpStore((state) => state.logout);
   const setCalendarMode = useErpStore((state) => state.setCalendarMode);
   const setCommandPaletteOpen = useErpStore((state) => state.setCommandPaletteOpen);
   const toggleStoredScheme = useErpStore((state) => state.toggleColorScheme);
@@ -75,8 +77,11 @@ export function ErpShell({ children }: { children: React.ReactNode }) {
               {colorScheme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
             </ActionIcon>
             <Text size="sm" fw={600}>
-              Admin
+              {auth?.email ?? 'Admin'}
             </Text>
+            <ActionIcon variant="light" color="red" onClick={logout} aria-label="Sign out">
+              <LogOut size={18} />
+            </ActionIcon>
           </Group>
         </Group>
       </AppShell.Header>

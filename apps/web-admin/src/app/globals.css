@@ -20,6 +20,17 @@ a {
   width: 100%;
 }
 
+.auth-shell {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+
+.auth-card {
+  width: min(440px, 100%);
+}
+
 [id] {
   scroll-margin-top: 84px;
 }

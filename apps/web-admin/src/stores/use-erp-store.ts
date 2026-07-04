@@ -4,10 +4,13 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { CalendarMode, CompanyContext, ErpModuleKey } from '../types/erp';
 
-interface AuthState {
+export interface AuthState {
   token: string;
+  refreshToken: string;
   email: string;
+  tenantId?: string;
   isSuperadmin: boolean;
+  permissions: string[];
 }
 
 interface UiPreferences {
@@ -24,6 +27,7 @@ interface ErpState {
   ui: UiPreferences;
   shortcuts: Record<string, string>;
   setAuth: (auth: AuthState | null) => void;
+  logout: () => void;
   setCompany: (company: Partial<CompanyContext>) => void;
   setEnabledModules: (modules: ErpModuleKey[]) => void;
   setCalendarMode: (mode: CalendarMode) => void;
@@ -73,6 +77,7 @@ export const useErpStore = create<ErpState>()(
         cancel: 'esc',
       },
       setAuth: (auth) => set({ auth }),
+      logout: () => set({ auth: null }),
       setCompany: (company) => set((state) => ({ company: { ...state.company, ...company } })),
       setEnabledModules: (enabledModules) => set({ enabledModules }),
       setCalendarMode: (calendarMode) => set((state) => ({ company: { ...state.company, calendarMode } })),
