@@ -177,6 +177,7 @@ export function PosScreen() {
   const [newItemSaleRate, setNewItemSaleRate] = useState(0);
   const [newItemVatRate, setNewItemVatRate] = useState(13);
   const activeItems = useMemo(() => inventory?.items.filter((item) => item.active) ?? [], [inventory?.items]);
+  const existingQuickItem = activeItems.find((item) => item.sku.toLowerCase() === newItemSku.trim().toLowerCase());
   const activeWarehouses = useMemo(() => inventory?.warehouses.filter((warehouse) => warehouse.active) ?? [], [inventory?.warehouses]);
   const customers = accounting?.customers ?? [];
   const activeAccounts = accounting?.accounts.filter((account) => account.active) ?? [];
@@ -385,6 +386,13 @@ export function PosScreen() {
     }
     if (!newItemSku.trim() || !newItemName.trim()) {
       notifications.show({ color: 'yellow', title: 'Item required', message: 'Enter SKU and item name.' });
+      return;
+    }
+    if (existingQuickItem) {
+      setItemId(existingQuickItem.id);
+      setNewItemSku('');
+      setNewItemName('');
+      notifications.show({ color: 'teal', title: 'Item selected', message: `${existingQuickItem.sku} already exists.` });
       return;
     }
     itemMutation.mutate();
@@ -1062,7 +1070,7 @@ export function PosScreen() {
               <NumberInput label="Sale rate" min={0} value={newItemSaleRate} onChange={(value) => setNewItemSaleRate(Number(value) || 0)} />
               <NumberInput label="VAT %" min={0} value={newItemVatRate} onChange={(value) => setNewItemVatRate(Number(value) || 0)} />
               <Button loading={itemMutation.isPending} onClick={createPosItem}>
-                Add Item
+                {existingQuickItem ? 'Select Existing' : 'Add Item'}
               </Button>
             </Group>
             {selectedItem ? (
