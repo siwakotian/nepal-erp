@@ -42,6 +42,20 @@ interface LastReceipt {
   balanceDue: number;
 }
 
+interface HeldCart {
+  id: string;
+  label: string;
+  customerId: string;
+  warehouseId: string;
+  cashAccountId: string;
+  paidAmount: number;
+  lines: CartLine[];
+  total: number;
+  heldAt: string;
+}
+
+const HELD_CARTS_KEY = 'nepal-erp-pos-held-carts';
+
 const money = (value: string | number) =>
   Number(value).toLocaleString('en-NP', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -100,6 +114,8 @@ export function PosScreen() {
   const [paidAmount, setPaidAmount] = useState(0);
   const [cartRows, setCartRows] = useState<CartLine[]>([]);
   const [lastReceipt, setLastReceipt] = useState<LastReceipt | null>(null);
+  const [heldCarts, setHeldCarts] = useState<HeldCart[]>([]);
+  const [selectedHeldCartId, setSelectedHeldCartId] = useState('');
   const activeItems = useMemo(() => inventory?.items.filter((item) => item.active) ?? [], [inventory?.items]);
   const activeWarehouses = useMemo(() => inventory?.warehouses.filter((warehouse) => warehouse.active) ?? [], [inventory?.warehouses]);
   const customers = accounting?.customers ?? [];
@@ -325,6 +341,58 @@ export function PosScreen() {
 
   const acceptExactCash = () => setPaidAmount(Number(grandTotal.toFixed(2)));
 
+  const holdCart = () => {
+    if (!cartRows.length) {
+      notifications.show({ color: 'yellow', title: 'Empty cart', message: 'Add items before holding a POS cart.' });
+      return;
+    }
+    const id = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}`;
+    const heldAt = new Date().toISOString();
+    const nextCart: HeldCart = {
+      id,
+      label: `${selectedCustomerName} - NPR ${money(grandTotal)}`,
+      customerId: customerId || defaultCustomerId,
+      warehouseId: warehouseId || defaultWarehouseId,
+      cashAccountId: cashAccountId || defaultCashAccountId,
+      paidAmount: Number(paidAmount) || 0,
+      lines: cartRows,
+      total: grandTotal,
+      heldAt,
+    };
+    setHeldCarts((current) => [nextCart, ...current].slice(0, 20));
+    setSelectedHeldCartId(id);
+    setCartRows([]);
+    setPaidAmount(0);
+    notifications.show({ color: 'teal', title: 'Cart held', message: 'Current POS cart is saved for recall.' });
+  };
+
+  const recallHeldCart = (id = selectedHeldCartId) => {
+    const heldCart = heldCarts.find((cart) => cart.id === id);
+    if (!heldCart) {
+      notifications.show({ color: 'yellow', title: 'Held cart required', message: 'Select a held cart to recall.' });
+      return;
+    }
+    if (cartRows.length) {
+      notifications.show({ color: 'yellow', title: 'Cart not empty', message: 'Hold or clear current cart before recalling another cart.' });
+      return;
+    }
+    setCustomerId(heldCart.customerId);
+    setWarehouseId(heldCart.warehouseId);
+    setCashAccountId(heldCart.cashAccountId);
+    setPaidAmount(heldCart.paidAmount);
+    setCartRows(heldCart.lines);
+    setHeldCarts((current) => current.filter((cart) => cart.id !== heldCart.id));
+    setSelectedHeldCartId('');
+    notifications.show({ color: 'teal', title: 'Cart recalled', message: heldCart.label });
+  };
+
+  const discardHeldCart = () => {
+    if (!selectedHeldCartId) return;
+    setHeldCarts((current) => current.filter((cart) => cart.id !== selectedHeldCartId));
+    setSelectedHeldCartId('');
+    notifications.show({ color: 'teal', title: 'Held cart removed', message: 'Selected held cart was discarded.' });
+  };
+
   const printLastReceipt = () => {
     if (!lastReceipt) return;
     const receiptWindow = window.open('', 'pos-receipt', 'width=420,height=680');
@@ -407,6 +475,16 @@ export function PosScreen() {
     postSale();
   });
 
+  useHotkeys('alt+h', (event) => {
+    event.preventDefault();
+    holdCart();
+  });
+
+  useHotkeys('alt+l', (event) => {
+    event.preventDefault();
+    recallHeldCart();
+  });
+
   useEffect(() => {
     if (terminalStatusIsSuccess) {
       notifications.show({ color: 'teal', title: 'POS terminal updated', message: 'Terminal status changed' });
@@ -422,6 +500,19 @@ export function PosScreen() {
     });
     resetTerminalStatus();
   }, [resetTerminalStatus, terminalStatusError, terminalStatusIsError, terminalStatusIsSuccess]);
+
+  useEffect(() => {
+    try {
+      const stored = window.localStorage.getItem(HELD_CARTS_KEY);
+      if (stored) setHeldCarts(JSON.parse(stored) as HeldCart[]);
+    } catch {
+      setHeldCarts([]);
+    }
+  }, []);
+
+  useEffect(() => {
+    window.localStorage.setItem(HELD_CARTS_KEY, JSON.stringify(heldCarts));
+  }, [heldCarts]);
 
   useEffect(() => {
     if (defaultCustomerId && !customerId) setCustomerId(defaultCustomerId);
@@ -541,6 +632,29 @@ export function PosScreen() {
               <Button size="lg" variant="light" loading={saleMutation.isPending} disabled={!cartRows.length} onClick={postSale}>F6 Receipt</Button>
               <Button size="lg" color="red" variant="light" onClick={() => setCartRows([])}>Esc Cancel</Button>
             </SimpleGrid>
+            <Card withBorder radius="md">
+              <Stack gap="xs">
+                <Group justify="space-between">
+                  <Text fw={700}>Held Carts</Text>
+                  <Badge variant="light">{heldCarts.length}</Badge>
+                </Group>
+                <Select
+                  searchable
+                  placeholder="Select held cart"
+                  data={heldCarts.map((cart) => ({
+                    value: cart.id,
+                    label: `${cart.label} (${cart.lines.length} item${cart.lines.length === 1 ? '' : 's'})`,
+                  }))}
+                  value={selectedHeldCartId || null}
+                  onChange={(value) => setSelectedHeldCartId(value ?? '')}
+                />
+                <SimpleGrid cols={3}>
+                  <Button size="xs" variant="light" disabled={!cartRows.length} onClick={holdCart}>Hold</Button>
+                  <Button size="xs" variant="light" disabled={!selectedHeldCartId} onClick={() => recallHeldCart()}>Recall</Button>
+                  <Button size="xs" color="red" variant="light" disabled={!selectedHeldCartId} onClick={discardHeldCart}>Discard</Button>
+                </SimpleGrid>
+              </Stack>
+            </Card>
             {lastReceipt ? (
               <Card withBorder radius="md">
                 <Group justify="space-between" mb="xs">
